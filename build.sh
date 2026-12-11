@@ -55,6 +55,9 @@ fi
 
 app="$HOME/Applications/$name.app"
 mkdir -p "$HOME/Applications"
+# A running copy keeps the old bundle open; quit it before replacing the app.
+osascript -e 'quit app id "com.tagecode.MyFileManager"' 2>/dev/null || true
+sleep 0.4
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
@@ -77,7 +80,5 @@ codesign --force --sign "$identity" "$app" 2>&1 | grep -v "replacing existing si
 echo "installed $app (signed: ${identity})"
 
 if (( open_after )); then
-  osascript -e 'quit app id "com.tagecode.MyFileManager"' 2>/dev/null || true
-  sleep 0.5
   open "$app"
 fi
