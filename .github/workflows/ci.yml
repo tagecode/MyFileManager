@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    # Xcode 26 / Swift 6.2 toolchain. Fall back to macos-15 only if this runner
+    # is unavailable in your repository.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Build
+        run: swift build -c debug
+      - name: Test
+        run: swift test

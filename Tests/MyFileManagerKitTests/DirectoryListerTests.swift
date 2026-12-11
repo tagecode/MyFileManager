@@ -1,0 +1,38 @@
+import Foundation
+import XCTest
+@testable import MyFileManagerKit
+
+final class DirectoryListerTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MyFileManagerTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Folder"), withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: root.appendingPathComponent("note.txt"))
+        try Data("secret".utf8).write(to: root.appendingPathComponent(".hidden"))
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testListsDirectoryAndSkipsHiddenByDefault() throws {
+        let items = try DirectoryLister.items(at: root)
+        XCTAssertEqual(Set(items.map(\.name)), ["Folder", "note.txt"])
+        XCTAssertEqual(items.first?.name, "Folder", "folders sort before files")
+        let note = try XCTUnwrap(items.first { $0.name == "note.txt" })
+        XCTAssertFalse(note.isDirectory)
+        XCTAssertEqual(note.size, 5)
+    }
+
+    func testIncludeHiddenKeepsDotFiles() throws {
+        let items = try DirectoryLister.items(at: root, includeHidden: true)
+        XCTAssertTrue(items.contains { $0.name == ".hidden" })
+    }
+
+    func testRejectsFilesAsFolders() throws {
+        XCTAssertThrowsError(try DirectoryLister.items(at: root.appendingPathComponent("note.txt")))
+    }
+}

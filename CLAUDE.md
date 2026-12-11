@@ -1,52 +1,30 @@
 # MyFileManager
 
-A native macOS app in SwiftUI. It runs on this Mac only, with a local
-SwiftData database and no server.
+原生 macOS 文件管理器（摸鱼文件管理器）。SwiftUI 外壳 + AppKit `NSTableView` 文件列表。
+单进程、无服务端、不联网。满足 macOS 15+，在 macOS 26 上开发。
 
-## Layout
+## 目录
 
-- `Sources/MyFileManager/` the app. `App.swift` has the window, menus, and the database location.
-- `Sources/MyFileManagerKit/` rules and data logic with no SwiftUI. Tests in `Tests/MyFileManagerKitTests/`.
-- `Package.swift` a Swift package. There is no Xcode project.
-- `build.sh` builds, signs, and installs `~/Applications/MyFileManager.app`.
-- `Icon/AppIcon.icon` the app icon, an Icon Composer file (JSON plus SVG layers). `build.sh` compiles it with `tools/make_icon.sh`; `tools/icon_review.sh` renders every look into one PNG.
-- `docs/` the brief, the screen index, and the user stories, when they exist.
+- `Sources/MyFileManager/` App 层：`App/` 入口与菜单、`Models/` 应用状态、`Views/` SwiftUI 视图、
+  `Bridge/` AppKit 桥接、`Services/` FSEvents 监听、`Benchmark.swift` 性能探针。
+- `Sources/MyFileManagerKit/` 无 UI 的模型、目录读取、排序；`Tests/MyFileManagerKitTests/` 只测这里。
+- `Package.swift` SwiftPM（Swift 6.2，macOS 15），没有 Xcode 工程。
+- `build.sh` 构建、签名、安装到 `~/Applications/MyFileManager.app`。
+- `docs/Prd.md` 需求文档，功能范围以它为准。
+- `Icon/AppIcon.icon` 图标源文件；`tools/make_icon.sh` 编译为 Assets.car + icns。
 
-## Build and check
+## 构建与检查
 
-- Build and install: `./build.sh`. Add `--open` to restart the app with the new build. The build shows warnings; fix them.
-- Unit tests: `swift test --scratch-path ~/Library/Developer/MyFileManager/test-build`.
-- Self-test (the app's real functions on a /tmp store): `tools/selftest.sh`. Exit 0 when every check passes. Add a check for every story with logic in `SelfTest.swift`.
-- After every UI change, take snapshots with sample data and look at them: `tools/snap.sh`.
-  It writes `/tmp/MyFileManager-shots/<page>-light.png` and `-dark.png` for every sidebar page, and `settings-<tab>-light.png` and `-dark.png` for every Settings tab, then quits. `APP_SNAPSHOT_PAGES=all,settings tools/snap.sh` limits the pages.
-  For a panel, sheet, or popover, add a capture to `Snapshot.swift` like the Settings loop.
-- Snapshots, seed data, and the self-test refuse to run without `APP_STORE` in /tmp.
-- Never test against the real database in `~/Library/Application Support/MyFileManager/`.
-- Then check the grid: `tools/grid-lint.sh` and `swift tools/check-layout.swift /tmp/MyFileManager-shots/*-layout.json`. Both print PASS.
-- A change is done when the build has no errors, the grid checks pass, and you looked at the light and dark snapshots.
+- 构建 + 安装：`./build.sh`，`--open` 重启打开，`--universal` 双架构。
+- 单元测试：`swift test --scratch-path ~/Library/Developer/MyFileManager/test-build`。
+- 性能：`APP_BENCHMARK=1 ~/Applications/MyFileManager.app/Contents/MacOS/MyFileManager`。
+- 一个改动完成的标准：构建无错误、测试通过、没有新增警告；UI 改动要实际打开窗口看浅色和深色。
 
-## Design rules
+## 规则
 
-- Use Apple's controls and system styles. Only the accent color is custom: `UI/Theme.swift` (`ThemeStore.defaultID`). People change it, and light or dark mode, in Settings > Appearance.
-- Views use `.tint`, `Palette.accent`, `Palette.accentText` (accent-colored text), and `Palette.onAccent` (text on an accent fill). Never hard-code colors, radii, or durations in views.
-- Compare accents: add `APP_ACCENT=<id>` to the snapshot command.
-- Spacing comes from `Space` in `UI/Grid.swift`, on a 4 pt grid. Mark custom pages and cards with `.gridArea` and `.gridProbe`.
-- Windows open calm: `.noInitialFocus()` on every window and sheet (no focus ring or selected text on open), `.fitsContent()` on sheets and Settings tabs (no scroll bar with nothing to scroll). System scroll bars. Both in `UI/WindowBehavior.swift`.
-- Settings: one tab per topic in `SettingsView.swift`, one grouped Form per tab. Add a case to `SettingsTab` for a new tab.
-- Window chrome (title bar, toolbar, sidebar, menus, sheets) stays system. Buttons use system styles, like `.borderedProminent`.
-- Colors: `.primary`, `.secondary`, `.tint`, and system colors. Never fixed grays or white for text.
-- Every action has a menu bar item and a keyboard shortcut.
-- `Label` for icon and text pairs. SF Symbols for icons.
-- `ContentUnavailableView` for empty states.
-- Liquid Glass belongs to floating controls only, never to content.
-
-## Skills
-
-The bama plugin has a skill for each step: `mac-design` (design rules),
-`design-system` (accent and tokens), `layout-grid`, `ux-design`,
-`swift-swiftui`, `os-integrations`, `performance`, `build-and-verify`,
-`test-mac-app`, `app-icon`, `user-stories`, and `improve-loop`. Use them.
-
-## Git
-
-- Commit after each working change, with a message that says what the user can now do.
+- 目录列表是 AppKit `NSTableView`，不要换成 SwiftUI `List`；10 万项是硬指标。
+- 磁盘、权限、排序等逻辑放 Kit，保持可测；App 层只做状态与视图。
+- 不引入第三方依赖，除非 PRD 9.13 已列出。
+- 用系统控件与 SF Symbols；不硬编码颜色、圆角；间距走 4 pt 网格。
+- 每个操作都要有菜单项和快捷键入口。
+- 删除/覆盖类操作以后必须走 PRD 7.4 的确认规则；M0 尚无写操作。

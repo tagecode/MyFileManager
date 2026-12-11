@@ -1,0 +1,165 @@
+import AppKit
+import Foundation
+import MyFileManagerKit
+import Observation
+
+@MainActor
+@Observable
+final class AppModel {
+    var currentURL: URL
+    var items: [FileItem] = []
+    var selection: Set<URL> = []
+    var isLoading = false
+    var errorMessage: String?
+    var showInspector = true
+    var sidebarSelection: URL?
+    private(set) var history: [URL]
+    private(set) var historyIndex: Int
+
+    var includeHidden: Bool = UserDefaults.standard.bool(forKey: "browse.includeHidden") {
+        didSet {
+            UserDefaults.standard.set(includeHidden, forKey: "browse.includeHidden")
+            reload()
+        }
+    }
+
+    var sortKey: FileSortKey = .name {
+        didSet { resort() }
+    }
+
+    var sortAscending = true {
+        didSet { resort() }
+    }
+
+    private var watcher: DirectoryWatcher?
+    private var loadTask: Task<Void, Never>?
+
+    init() {
+        let start = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        currentURL = start
+        history = [start]
+        historyIndex = 0
+        sidebarSelection = SidebarLocation.match(start)?.id
+    }
+
+    var currentFolderName: String {
+        currentURL.path == "/" ? "Macintosh HD" : currentURL.lastPathComponent
+    }
+
+    var canGoBack: Bool { historyIndex > 0 }
+    var canGoForward: Bool { historyIndex < history.count - 1 }
+    var selectedItems: [FileItem] { items.filter { selection.contains($0.id) } }
+
+    func reload() {
+        loadTask?.cancel()
+        let url = currentURL
+        let hidden = includeHidden
+        let key = sortKey
+        let ascending = sortAscending
+        isLoading = true
+
+        loadTask = Task { [weak self] in
+            do {
+                let listed = try await Task.detached(priority: .userInitiated) {
+                    try DirectoryLister.items(at: url, includeHidden: hidden)
+                }.value
+                guard !Task.isCancelled, let self else { return }
+                let sorted = FileSort.sorted(listed, by: key, ascending: ascending)
+                let ids = Set(sorted.map(\.id))
+                self.selection = self.selection.intersection(ids)
+                self.items = sorted
+                self.isLoading = false
+                self.errorMessage = nil
+                self.startWatching()
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.items = []
+                self.isLoading = false
+                self.errorMessage = error.localizedDescription
+                self.watcher?.stop()
+                self.watcher = nil
+            }
+        }
+    }
+
+    func go(to url: URL) {
+        let target = url.standardizedFileURL
+        guard target != currentURL else {
+            reload()
+            return
+        }
+        currentURL = target
+        history = Array(history.prefix(historyIndex + 1))
+        history.append(target)
+        historyIndex = history.count - 1
+        sidebarSelection = SidebarLocation.match(target)?.id
+        selection.removeAll()
+        reload()
+    }
+
+    func goBack() {
+        guard canGoBack else { return }
+        historyIndex -= 1
+        applyHistory()
+    }
+
+    func goForward() {
+        guard canGoForward else { return }
+        historyIndex += 1
+        applyHistory()
+    }
+
+    func goUp() {
+        let parent = currentURL.deletingLastPathComponent()
+        guard parent.path != currentURL.path else { return }
+        go(to: parent)
+    }
+
+    func open(_ item: FileItem) {
+        if item.isBrowsableDirectory {
+            go(to: item.url)
+        } else {
+            NSWorkspace.shared.open(item.url)
+        }
+    }
+
+    func toggleHidden() {
+        includeHidden.toggle()
+    }
+
+    func chooseFolderOrFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "打开"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        var isDirectory: ObjCBool = false
+        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        if isDirectory.boolValue {
+            go(to: url)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func applyHistory() {
+        currentURL = history[historyIndex]
+        sidebarSelection = SidebarLocation.match(currentURL)?.id
+        selection.removeAll()
+        reload()
+    }
+
+    private func resort() {
+        items = FileSort.sorted(items, by: sortKey, ascending: sortAscending)
+    }
+
+    private func startWatching() {
+        watcher?.stop()
+        let watcher = DirectoryWatcher { [weak self] in
+            self?.reload()
+        }
+        self.watcher = watcher
+        watcher.start(url: currentURL)
+    }
+}

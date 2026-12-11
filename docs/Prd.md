@@ -1052,7 +1052,7 @@ MyFileManager/
   Resources/                  # Assets、Localizable.xcstrings、PrivacyInfo
   Icon/AppIcon.icon
   build.sh
-  tools/                      # 布局检查、快照、图标生成
+  tools/                      # 图标生成与审查（快照与布局检查随 M1 补齐）
   .github/workflows/          # ci.yml（PR 构建 + 单测）、release.yml（tag 发布 + appcast 推 gh-pages）
   README.md                   # 安装、Gatekeeper 指引、构建说明
   CONTRIBUTING.md

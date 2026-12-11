@@ -1,0 +1,71 @@
+# 摸鱼文件管理器 · MyFileManager
+
+一个自己用、轻、快的原生 macOS 文件管理器。SwiftUI + AppKit，单进程、本地运行，不上传任何文件。
+
+> 当前是 M0 骨架：能浏览真实目录、刷新、看详情，性能探针已就位。功能清单见 [docs/Prd.md](docs/Prd.md)。
+
+## 现在能做什么
+
+- 三栏：收藏/位置侧栏、NSTableView 文件列表、详情检查器
+- 双击进入文件夹、Return 打开、⌘[ / ⌘] / ⌘↑ 前进后退、⌘O 打开、⌘R 刷新
+- 隐藏文件开关、按名称/修改时间/大小排序、FSEvents 监听当前文件夹并自动刷新
+- 100k 项列表的性能探针（构建、排序、NSTableView reloadData）
+
+还没做：getattrlistbulk、Quick Look、搜索、标签页、复制/移动、可拖动分栏、应用图标、自动更新。
+
+## 环境
+
+- macOS 15 或更新（开发机为 macOS 26）
+- Xcode 26 / Swift 6.2 或更新
+
+## 构建
+
+```bash
+./build.sh          # release，安装到 ~/Applications/MyFileManager.app
+./build.sh --debug  # debug
+./build.sh --open   # 安装后重启并打开
+```
+
+没有 Apple Development 证书时会自动 ad-hoc 签名，本机可用。首次打开如果被 Gatekeeper 拦截，
+到「系统设置 → 隐私与安全性」点「仍要打开」，或对 zip 解压后的 app 执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MyFileManager.app
+```
+
+## 测试与基准
+
+```bash
+swift test --scratch-path ~/Library/Developer/MyFileManager/test-build
+
+APP_BENCHMARK=1 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
+APP_BENCHMARK=1 APP_BENCHMARK_COUNT=100000 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
+```
+
+本机（Intel Mac，macOS 26.5，release 构建）100k 项结果：
+
+| 指标 | 耗时 |
+|---|---|
+| 合成 100k 项 | 1.4 s |
+| 排序 100k 项（含本地化比较） | 0.9 s |
+| 排序 1k 项 | 5 ms |
+| `reloadData`（100k） | 17–21 ms |
+| 首屏 60 个单元格创建 | 12 ms |
+| 模拟滚动 300 步 | 0.28 s |
+
+真实滚动与内存还需要在人手上滚动时看，M0 收尾时补一份 Instruments 记录。
+
+## 结构
+
+```text
+Sources/MyFileManager/        App、视图、AppKit 列表、FSEvents、基准
+Sources/MyFileManagerKit/     无 UI 的模型、目录读取、排序
+Tests/MyFileManagerKitTests/  Kit 单元测试
+docs/                         需求文档、想法、功能草案
+tools/                        图标生成与审查
+build.sh                      构建、签名、安装
+```
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。
