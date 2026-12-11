@@ -38,6 +38,14 @@ struct MyFileManagerApp: App {
             .keyboardShortcut("r")
         }
 
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("查找") {
+                model.focusSearch()
+            }
+            .keyboardShortcut("f")
+        }
+
         CommandMenu("前往") {
             Button("返回") {
                 model.goBack()

@@ -44,6 +44,15 @@ struct ContentView: View {
                 .help("前往上层文件夹")
             }
 
+            ToolbarItem(placement: .primaryAction) {
+                SearchField(
+                    text: $model.searchText,
+                    placeholder: "搜索当前文件夹",
+                    focusToken: model.focusSearchToken
+                )
+                .frame(width: 210)
+            }
+
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
                     Picker("排序依据", selection: $model.sortKey) {

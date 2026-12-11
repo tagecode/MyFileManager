@@ -31,6 +31,25 @@ final class AppModel {
         didSet { resort() }
     }
 
+    /// Live name filter for the current folder (FR-SRCH-01). Recursive and
+    /// content search arrive in later milestones; this is the entry point.
+    var searchText: String = "" {
+        didSet {
+            guard searchText != oldValue else { return }
+            selection = selection.intersection(Set(visibleItems.map(\.id)))
+        }
+    }
+
+    private(set) var focusSearchToken = 0
+
+    var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var visibleItems: [FileItem] {
+        FileFilter.items(items, matching: searchText)
+    }
+
     private var watcher: DirectoryWatcher?
     private var loadTask: Task<Void, Never>?
 
@@ -65,9 +84,8 @@ final class AppModel {
                 }.value
                 guard !Task.isCancelled, let self else { return }
                 let sorted = FileSort.sorted(listed, by: key, ascending: ascending)
-                let ids = Set(sorted.map(\.id))
-                self.selection = self.selection.intersection(ids)
                 self.items = sorted
+                self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
                 self.isLoading = false
                 self.errorMessage = nil
                 self.startWatching()
@@ -89,6 +107,7 @@ final class AppModel {
             return
         }
         currentURL = target
+        searchText = ""
         history = Array(history.prefix(historyIndex + 1))
         history.append(target)
         historyIndex = history.count - 1
@@ -127,6 +146,14 @@ final class AppModel {
         includeHidden.toggle()
     }
 
+    func focusSearch() {
+        focusSearchToken += 1
+    }
+
+    func clearSearch() {
+        searchText = ""
+    }
+
     func chooseFolderOrFile() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -145,6 +172,7 @@ final class AppModel {
 
     private func applyHistory() {
         currentURL = history[historyIndex]
+        searchText = ""
         sidebarSelection = SidebarLocation.match(currentURL)?.id
         selection.removeAll()
         reload()
