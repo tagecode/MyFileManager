@@ -19,12 +19,16 @@ jobs:
       - name: Build universal app
         run: ./build.sh --universal
 
+      - name: Verify signature
+        run: codesign --verify --deep --strict "$HOME/Applications/MyFileManager.app"
+
       - name: Package
         run: |
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent \
             "$HOME/Applications/MyFileManager.app" dist/MyFileManager.zip
           cd dist && shasum -a 256 MyFileManager.zip > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
 
       - name: Publish
         env:

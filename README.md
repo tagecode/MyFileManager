@@ -2,7 +2,8 @@
 
 一个自己用、轻、快的原生 macOS 文件管理器。SwiftUI + AppKit，单进程、本地运行，不上传任何文件。
 
-> 当前是 M0 骨架：能浏览真实目录、刷新、看详情，性能探针已就位。功能清单见 [docs/Prd.md](docs/Prd.md)。
+> 当前是 M0 骨架：能浏览真实目录、刷新、看详情，性能探针已就位。功能清单见 [docs/Prd.md](docs/Prd.md)，
+> 性能与发布流程实测见 [docs/M0-verification.md](docs/M0-verification.md)。
 
 ## 现在能做什么
 
@@ -67,7 +68,15 @@ APP_BENCHMARK=1 APP_BULK_BENCHMARK_PATH=/path/to/folder "$HOME/Applications/MyFi
 | `URL.resourceValues` 逐项读取 | 12.0 s |
 | `getattrlistbulk` | 1.06 s |
 
-两种读取的名称、类型、大小、修改时间一致（`mismatched=[]`）。真实滚动与内存还需要在人手上滚动时看，M0 收尾时补一份 Instruments 记录。
+两种读取的名称、类型、大小、修改时间一致（`mismatched=[]`）。目录级、RSS 与冷启动基准：
+
+```bash
+APP_BENCHMARK=1 APP_DIR_BENCHMARK_PATH=/tmp/mfm-bench/100000 \
+  "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
+APP_LAUNCH_METRICS=1 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
+```
+
+当前机器的实测、门禁判定与优化计划见 [docs/M0-verification.md](docs/M0-verification.md)。
 
 ## 结构
 

@@ -83,7 +83,11 @@ final class AppModel {
                     try DirectoryLister.items(at: url, includeHidden: hidden)
                 }.value
                 guard !Task.isCancelled, let self else { return }
-                let sorted = FileSort.sorted(listed, by: key, ascending: ascending)
+                // DirectoryLister already returns folders-first, name-ascending
+                // order; sorting again on a 100k folder costs another second.
+                let sorted = key == .name && ascending
+                    ? listed
+                    : FileSort.sorted(listed, by: key, ascending: ascending)
                 self.items = sorted
                 self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
                 self.isLoading = false

@@ -21,6 +21,11 @@ enum Benchmark {
             exit(0)
         }
 
+        if let path = ProcessInfo.processInfo.environment["APP_DIR_BENCHMARK_PATH"], !path.isEmpty {
+            runDirectoryBenchmark(path: path)
+            exit(0)
+        }
+
         let count = Int(ProcessInfo.processInfo.environment["APP_BENCHMARK_COUNT"] ?? "100000") ?? 100_000
         let clock = ContinuousClock()
 
@@ -104,6 +109,43 @@ enum Benchmark {
         print("[benchmark] scroll-300=" + scrollSamples.map(String.init(describing:)).joined(separator: ", "))
         print("[benchmark] realized-rows=\(table.numberOfRows)")
         return true
+    }
+}
+
+@MainActor
+private extension Benchmark {
+    static func runDirectoryBenchmark(path: String) {
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        let clock = ContinuousClock()
+        var items: [FileItem] = []
+        var samples: [Duration] = []
+        do {
+            for _ in 0..<3 {
+                let duration = try clock.measure {
+                    items = try DirectoryLister.items(at: directory)
+                }
+                samples.append(duration)
+                print("[dir] load=\(duration)")
+            }
+        } catch {
+            print("[dir] failed: \(error)")
+            return
+        }
+        print("[dir] path=\(directory.path) items=\(items.count)")
+        print("[dir] worst=\(samples.max()!) best=\(samples.min()!)")
+        print("[dir] rss=\(String(format: "%.1f", residentMegabytes()))MB")
+    }
+
+    static func residentMegabytes() -> Double {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return -1 }
+        return Double(info.resident_size) / 1024 / 1024
     }
 }
 

@@ -85,6 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        if LaunchMetrics.isEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                LaunchMetrics.reportOnce()
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

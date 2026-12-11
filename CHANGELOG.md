@@ -13,3 +13,5 @@
 - `getattrlistbulk` 目录读取，20k 文件从 12 s 降到约 1.1 s
 - Kit 单元测试与 100k 项性能探针
 - 构建脚本、GitHub Actions CI / Release 骨架
+- 目录级 / RSS / 冷启动基准与 M0 验证记录（`docs/M0-verification.md`）
+- 默认排序去掉一次重复的 10 万项排序
