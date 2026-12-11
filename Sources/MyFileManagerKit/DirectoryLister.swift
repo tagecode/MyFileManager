@@ -29,12 +29,32 @@ public enum DirectoryLister {
     ]
 
     /// Shallow listing of a folder. Hidden entries are skipped unless asked for.
+    ///
+    /// Local folders use `getattrlistbulk`, which is roughly ten times faster
+    /// than `URL.resourceValues` on large directories. iCloud folders keep the
+    /// resource-values path because only it reports download state; anything
+    /// `getattrlistbulk` cannot handle falls back to the same path.
     public static func items(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw DirectoryListerError.notDirectory(url)
         }
 
+        if isUbiquitous(url) {
+            return try itemsUsingResourceValues(at: url, includeHidden: includeHidden)
+        }
+        do {
+            return try BulkDirectoryLister.items(at: url, includeHidden: includeHidden)
+                .map(resolvingSymlink)
+        } catch {
+            return try itemsUsingResourceValues(at: url, includeHidden: includeHidden)
+        }
+    }
+
+    /// The full-fidelity reader: one `URLResourceValues` call per entry. Kept as
+    /// the iCloud path, the fallback, and the reference the bulk reader is
+    /// tested against.
+    static func itemsUsingResourceValues(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
         var options: FileManager.DirectoryEnumerationOptions = []
         if !includeHidden {
             options.insert(.skipsHiddenFiles)
@@ -52,6 +72,34 @@ public enum DirectoryLister {
         }
 
         return FileSort.sorted(urls.compactMap(makeItem))
+    }
+
+    private static func isUbiquitous(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem) ?? false
+    }
+
+    /// `getattrlistbulk` reports a symlink as a link. Opening a folder symlink
+    /// should still navigate, like Finder, so resolve the target type.
+    private static func resolvingSymlink(_ item: FileItem) -> FileItem {
+        guard item.isSymbolicLink else { return item }
+        let target = item.url.resolvingSymlinksInPath()
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return item }
+        let values = try? target.resourceValues(forKeys: [.isPackageKey])
+        return FileItem(
+            id: item.id,
+            name: item.name,
+            isDirectory: true,
+            isPackage: values?.isPackage ?? false,
+            isSymbolicLink: true,
+            isHidden: item.isHidden,
+            size: nil,
+            modified: item.modified,
+            createdAt: item.createdAt,
+            isUbiquitous: false,
+            cloudStatus: .unknown
+        )
     }
 
     /// Reads one URL into a snapshot. Returns nil for entries that vanish mid-listing.

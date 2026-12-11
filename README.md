@@ -9,9 +9,11 @@
 - 三栏：收藏/位置侧栏、NSTableView 文件列表、详情检查器
 - 双击进入文件夹、Return 打开、⌘[ / ⌘] / ⌘↑ 前进后退、⌘O 打开、⌘R 刷新
 - 隐藏文件开关、按名称/修改时间/大小排序、FSEvents 监听当前文件夹并自动刷新
+- 空格快速预览（Quick Look）
+- `getattrlistbulk` 目录读取：20k 个文件从 12 s 降到约 1.1 s
 - 100k 项列表的性能探针（构建、排序、NSTableView reloadData）
 
-还没做：getattrlistbulk、Quick Look、搜索、标签页、复制/移动、可拖动分栏、应用图标、自动更新。
+还没做：搜索、标签页、双栏、复制/移动、可拖动分栏、应用图标、自动更新。
 
 ## 环境
 
@@ -40,6 +42,9 @@ swift test --scratch-path ~/Library/Developer/MyFileManager/test-build
 
 APP_BENCHMARK=1 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
 APP_BENCHMARK=1 APP_BENCHMARK_COUNT=100000 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
+
+# 真实目录：对比 resource-values 与 getattrlistbulk 的读取耗时
+APP_BENCHMARK=1 APP_BULK_BENCHMARK_PATH=/path/to/folder "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFileManager"
 ```
 
 本机（Intel Mac，macOS 26.5，release 构建）100k 项结果：
@@ -53,7 +58,14 @@ APP_BENCHMARK=1 APP_BENCHMARK_COUNT=100000 "$HOME/Applications/MyFileManager.app
 | 首屏 60 个单元格创建 | 12 ms |
 | 模拟滚动 300 步 | 0.28 s |
 
-真实滚动与内存还需要在人手上滚动时看，M0 收尾时补一份 Instruments 记录。
+真实目录读取（20k 个文件，同一台机器，release）：
+
+| 读取方式 | 耗时 |
+|---|---|
+| `URL.resourceValues` 逐项读取 | 12.0 s |
+| `getattrlistbulk` | 1.06 s |
+
+两种读取的名称、类型、大小、修改时间一致（`mismatched=[]`）。真实滚动与内存还需要在人手上滚动时看，M0 收尾时补一份 Instruments 记录。
 
 ## 结构
 

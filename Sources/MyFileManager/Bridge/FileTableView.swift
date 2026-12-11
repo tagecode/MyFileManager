@@ -1,5 +1,6 @@
 import AppKit
 import MyFileManagerKit
+import QuickLookUI
 import SwiftUI
 
 /// The file list is a plain AppKit NSTableView. A SwiftUI List cannot hold
@@ -30,6 +31,9 @@ struct FileTableView: NSViewRepresentable {
             guard let table, let coordinator else { return }
             coordinator.openSelection(in: table)
         }
+        table.onSpace = { [weak coordinator = context.coordinator] in
+            coordinator?.toggleQuickLook()
+        }
 
         addColumn(to: table, id: "name", title: "名称", width: 380, minWidth: 220, alignment: .left)
         addColumn(to: table, id: "size", title: "大小", width: 90, minWidth: 70, alignment: .right)
@@ -41,6 +45,7 @@ struct FileTableView: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         context.coordinator.tableView = table
+        table.quickLook = context.coordinator.quickLook
         return scroll
     }
 
@@ -78,6 +83,7 @@ struct FileTableView: NSViewRepresentable {
         var items: [FileItem] = []
         weak var tableView: FileTable?
         private var isApplyingSelection = false
+        let quickLook = QuickLookController()
 
         init(_ parent: FileTableView) {
             self.parent = parent
@@ -116,6 +122,10 @@ struct FileTableView: NSViewRepresentable {
             })
             if parent.selection != ids {
                 parent.selection = ids
+            }
+            if quickLook.panelIsVisible {
+                quickLook.urls = selectedURLs(in: table)
+                quickLook.refresh()
             }
         }
 
@@ -194,6 +204,19 @@ struct FileTableView: NSViewRepresentable {
             return cell
         }
 
+        func toggleQuickLook() {
+            quickLook.urls = selectedURLs(in: tableView)
+            quickLook.toggle()
+        }
+
+        private func selectedURLs(in table: NSTableView?) -> [URL] {
+            guard let table else { return [] }
+            return table.selectedRowIndexes.compactMap { index in
+                guard index < items.count else { return nil }
+                return items[index].url
+            }
+        }
+
         private func sizeString(for item: FileItem) -> String {
             if item.isDirectory { return "—" }
             guard let size = item.size else { return "—" }
@@ -204,12 +227,57 @@ struct FileTableView: NSViewRepresentable {
 
 final class FileTable: NSTableView {
     var onReturn: (() -> Void)?
+    var onSpace: (() -> Void)?
+    var quickLook: QuickLookController?
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 { // Return and keypad Enter
             onReturn?()
             return
         }
+        if event.keyCode == 49 { // Space: Quick Look, matching Finder
+            onSpace?()
+            return
+        }
         super.keyDown(with: event)
+    }
+}
+
+/// Owns the shared Quick Look panel for the file list. The panel keeps a weak
+/// data source, so this object is retained by the coordinator.
+@MainActor
+final class QuickLookController: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    var urls: [URL] = []
+    private var panel: QLPreviewPanel? { QLPreviewPanel.shared() }
+
+    var panelIsVisible: Bool { QLPreviewPanel.sharedPreviewPanelExists() && (panel?.isVisible ?? false) }
+
+    func toggle() {
+        guard let panel else { return }
+        if panel.isVisible {
+            panel.orderOut(nil)
+            return
+        }
+        guard !urls.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        panel.dataSource = self
+        panel.delegate = self
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func refresh() {
+        guard let panel, panel.isVisible else { return }
+        panel.reloadData()
+        panel.currentPreviewItemIndex = min(panel.currentPreviewItemIndex, max(urls.count - 1, 0))
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { urls.count }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        guard index >= 0, index < urls.count else { return nil }
+        return urls[index] as NSURL
     }
 }

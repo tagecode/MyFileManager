@@ -9,6 +9,18 @@ enum Benchmark {
         guard ProcessInfo.processInfo.environment["APP_BENCHMARK"] == "1" else {
             return false
         }
+        if let path = ProcessInfo.processInfo.environment["APP_BULK_BENCHMARK_PATH"], !path.isEmpty {
+            do {
+                let comparison = try BulkListingBenchmark.compare(directory: URL(fileURLWithPath: path, isDirectory: true))
+                print("[bulk] items=\(comparison.itemCount)")
+                print("[bulk] filemanager=\(comparison.fileManagerTime) bulk=\(comparison.bulkTime)")
+                print("[bulk] mismatched=\(comparison.mismatchedNames.prefix(10))")
+            } catch {
+                print("[bulk] failed: \(error)")
+            }
+            exit(0)
+        }
+
         let count = Int(ProcessInfo.processInfo.environment["APP_BENCHMARK_COUNT"] ?? "100000") ?? 100_000
         let clock = ContinuousClock()
 
