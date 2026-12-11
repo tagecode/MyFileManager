@@ -8,7 +8,7 @@ struct MyFileManagerApp: App {
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
 
     var body: some Scene {
-        Window("摸鱼文件管理器", id: "main") {
+        Window("MyFileManager", id: "main") {
             ContentView(model: model)
                 .preferredColorScheme(Appearance(rawValue: appearanceRaw)?.colorScheme)
                 .frame(minWidth: 900, minHeight: 520)
@@ -27,12 +27,12 @@ struct MyFileManagerApp: App {
     @CommandsBuilder
     private var appCommands: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("打开…") {
+            Button("Open…") {
                 model.chooseFolderOrFile()
             }
             .keyboardShortcut("o")
 
-            Button("刷新") {
+            Button("Refresh") {
                 model.reload()
             }
             .keyboardShortcut("r")
@@ -40,26 +40,26 @@ struct MyFileManagerApp: App {
 
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("查找") {
+            Button("Find") {
                 model.focusSearch()
             }
             .keyboardShortcut("f")
         }
 
-        CommandMenu("前往") {
-            Button("返回") {
+        CommandMenu("Go") {
+            Button("Back") {
                 model.goBack()
             }
             .keyboardShortcut("[")
             .disabled(!model.canGoBack)
 
-            Button("前进") {
+            Button("Forward") {
                 model.goForward()
             }
             .keyboardShortcut("]")
             .disabled(!model.canGoForward)
 
-            Button("上层文件夹") {
+            Button("Enclosing Folder") {
                 model.goUp()
             }
             .keyboardShortcut(.upArrow, modifiers: .command)
@@ -67,7 +67,7 @@ struct MyFileManagerApp: App {
 
             Divider()
 
-            Button("主目录") {
+            Button("Home") {
                 model.go(to: FileManager.default.homeDirectoryForCurrentUser)
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])

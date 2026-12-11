@@ -17,11 +17,11 @@ public enum BulkDirectoryLister {
         public var errorDescription: String? {
             switch self {
             case let .openFailed(path, code):
-                "无法读取目录 \(path)（\(String(cString: strerror(code)))）"
+                String(localized: "Can’t read directory “\(path)” (\(String(cString: strerror(code))))")
             case let .readFailed(code):
-                "目录读取失败（\(String(cString: strerror(code)))）"
+                String(localized: "Directory read failed (\(String(cString: strerror(code))))")
             case .malformedBuffer:
-                "目录读取结果格式异常"
+                String(localized: "Directory listing returned malformed data")
             }
         }
     }

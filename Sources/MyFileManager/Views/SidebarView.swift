@@ -5,12 +5,12 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $model.sidebarSelection) {
-            Section("个人收藏") {
+            Section("Favorites") {
                 ForEach(SidebarLocation.favorites) { location in
                     row(location)
                 }
             }
-            Section("位置") {
+            Section("Locations") {
                 ForEach(SidebarLocation.volumes) { location in
                     row(location)
                 }

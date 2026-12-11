@@ -7,7 +7,7 @@
 | 产品名称 | 摸鱼文件管理器 |
 | 英文名 / 工程名 | MyFileManager |
 | Bundle ID | `com.tagecode.MyFileManager`（已定） |
-| 文档版本 | v0.5（草案） |
+| 文档版本 | v0.6（草案） |
 | 文档状态 | 待评审 |
 | 目标平台 | macOS 15 及以上，Apple Silicon 与 Intel |
 | 目标版本 | v1.0（首个正式版） |
@@ -26,6 +26,7 @@
 | v0.3 | 2026-12-12 | 确认开源许可证为 MIT，Q10 由待定转为已决 | — |
 | v0.4 | 2026-12-12 | 确认 Q7：v1.x 接入 Sparkle 2 自动更新；补充 EdDSA 密钥、appcast 托管、ad-hoc 更新可行性与 TCC 重置风险 | — |
 | v0.5 | 2026-12-12 | 确认 Q5：提供 iCloud「下载 / 移除下载」显式操作；新增 OPS-09 并更新版本矩阵与里程碑 | — |
+| v0.6 | 2026-12-12 | 明确多语言范围：首版简体中文 + 英文，跟随系统，默认英文；补充 String Catalog、InfoPlist 本地化与 CI 校验 | — |
 
 ### 0.2 文档约定
 
@@ -700,8 +701,10 @@ macOS 第三方文件管理器已有成熟玩家（Path Finder、ForkLift、QSpa
 
 ### 7.5 国际化与本地化（NFR-L）
 
-- 首发语言：简体中文、英文；使用 String Catalog（`.xcstrings`），禁止硬编码用户可见字符串。
-- 日期、大小（KB/MB/GB，1000 还是 1024 可配置）、排序规则随区域；文件名排序使用 `localizedStandardCompare`。
+- 首发语言：简体中文（`zh-Hans`）与英文（`en`）。应用语言跟随系统：系统语言为简体中文时显示中文，其余语言一律回退英文；`CFBundleDevelopmentRegion = en` 保证默认英文，v1.0 不提供应用内语言切换。
+- 资源：`Localization/Localizable.xcstrings`（String Catalog，英文包含 one/other 复数字形，中文单复数同形）；`InfoPlist.strings` 本地化应用名（英文 `MyFileManager`，中文「摸鱼文件管理器」）。`build.sh` 用 `xcstringstool` 编译为 `en.lproj` / `zh-Hans.lproj` 并放入 App bundle，`CFBundleLocalizations` 声明两种语言。
+- 禁止硬编码用户可见字符串；`tools/check-localization.sh` 在 CI 校验两种语言键集合一致、InfoPlist 键完整、Swift 源码无硬编码中文。
+- 日期、大小（KB/MB/GB，1000 还是 1024 可配置）、排序规则随系统区域；文件名排序使用 `localizedStandardCompare`。
 - 布局适配中英文长度差异；RTL 语言预留（P2）。
 
 ### 7.6 兼容性（NFR-C）
@@ -731,7 +734,7 @@ macOS 第三方文件管理器已有成熟玩家（Path Finder、ForkLift、QSpa
 - 贡献流程：README（安装、Gatekeeper 指引、构建步骤）、CONTRIBUTING（分支/提交/PR 规范、`swift test` 必须通过）、Issue 与 PR 模板、CHANGELOG（Keep a Changelog 风格）、语义化版本 `vX.Y.Z`。
 - CI 门禁：每个 PR 运行 `swift build` + `swift test` + 架构检查；主分支开启保护，禁止直推。
 - 发布：推送 `v*` tag 触发 `release.yml`，产物只通过 GitHub Releases 分发；发布说明由 CHANGELOG 生成。
-- 可构建性：仅需 Xcode 26 命令行工具与 Swift 6.2；无私有服务、无付费账号、无签名证书也能完整构建。
+- 可构建性：仅需 Xcode 26（含 `xcstringstool`）与 Swift 6.2；无私有服务、无付费账号、无签名证书也能完整构建。
 - 社区：不承诺 SLA；安全问题通过 `SECURITY.md` 私下报告，修复后披露。
 
 ---

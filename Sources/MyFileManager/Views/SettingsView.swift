@@ -9,9 +9,9 @@ enum Appearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: "跟随系统"
-        case .light: "浅色"
-        case .dark: "深色"
+        case .system: String(localized: "System")
+        case .light: String(localized: "Light")
+        case .dark: String(localized: "Dark")
         }
     }
 
@@ -35,8 +35,8 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("外观") {
-                Picker("外观", selection: $appearanceRaw) {
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearanceRaw) {
                     ForEach(Appearance.allCases) { appearance in
                         Text(appearance.title).tag(appearance.rawValue)
                     }
@@ -44,17 +44,17 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
 
-            Section("浏览") {
-                Text("在工具栏切换隐藏文件、排序方式和检查器。")
+            Section("Browsing") {
+                Text("Switch hidden files, sorting, and the inspector from the toolbar.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
 
-            Section("关于") {
-                LabeledContent("版本", value: version)
-                LabeledContent("项目", value: "摸鱼文件管理器")
-                Link("项目主页", destination: URL(string: "https://github.com/tagecode/MyFileManager")!)
-                Text("MIT 许可证")
+            Section("About") {
+                LabeledContent("Version", value: version)
+                LabeledContent("Project", value: String(localized: "MyFileManager"))
+                Link("Project Home", destination: URL(string: "https://github.com/tagecode/MyFileManager")!)
+                Text("MIT License")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

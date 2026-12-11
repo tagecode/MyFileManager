@@ -75,6 +75,20 @@ if [[ -d "$here/Icon/AppIcon.icon" ]]; then
   fi
 fi
 
+# Localizations: compile the string catalog into en/zh-Hans .strings, then
+# merge them with InfoPlist.strings in the app bundle.
+if [[ -f "$here/Localization/Localizable.xcstrings" ]]; then
+  loc="$scratch/localization"
+  rm -rf "$loc"
+  xcrun xcstringstool compile "$here/Localization/Localizable.xcstrings" \
+    --output-directory "$loc" --language en --language zh-Hans
+  for lang in en zh-Hans; do
+    mkdir -p "$app/Contents/Resources/$lang.lproj"
+    cp -X "$loc/$lang.lproj/"* "$app/Contents/Resources/$lang.lproj/"
+    cp -X "$here/Localization/$lang.lproj/InfoPlist.strings" "$app/Contents/Resources/$lang.lproj/"
+  done
+fi
+
 xattr -cr "$app"
 codesign --force --sign "$identity" "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app (signed: ${identity})"

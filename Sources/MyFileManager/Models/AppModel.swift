@@ -62,7 +62,7 @@ final class AppModel {
     }
 
     var currentFolderName: String {
-        currentURL.path == "/" ? "Macintosh HD" : currentURL.lastPathComponent
+        currentURL.path == "/" ? String(localized: "Macintosh HD") : currentURL.lastPathComponent
     }
 
     var canGoBack: Bool { historyIndex > 0 }
@@ -163,7 +163,7 @@ final class AppModel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "打开"
+        panel.prompt = String(localized: "Open")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         var isDirectory: ObjCBool = false
         FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)

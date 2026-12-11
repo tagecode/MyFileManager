@@ -22,32 +22,32 @@ struct ContentView: View {
                 Button {
                     model.goBack()
                 } label: {
-                    Label("返回", systemImage: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
                 }
                 .disabled(!model.canGoBack)
-                .help("返回上一页")
+                .help("Back to the previous folder")
 
                 Button {
                     model.goForward()
                 } label: {
-                    Label("前进", systemImage: "chevron.right")
+                    Label("Forward", systemImage: "chevron.right")
                 }
                 .disabled(!model.canGoForward)
-                .help("前进到下一页")
+                .help("Forward to the next folder")
 
                 Button {
                     model.goUp()
                 } label: {
-                    Label("上层文件夹", systemImage: "chevron.up")
+                    Label("Enclosing Folder", systemImage: "chevron.up")
                 }
                 .disabled(model.currentURL.path == "/")
-                .help("前往上层文件夹")
+                .help("Go to the enclosing folder")
             }
 
             ToolbarItem(placement: .primaryAction) {
                 SearchField(
                     text: $model.searchText,
-                    placeholder: "搜索当前文件夹",
+                    placeholder: String(localized: "Search this folder"),
                     focusToken: model.focusSearchToken
                 )
                 .frame(width: 210)
@@ -55,40 +55,40 @@ struct ContentView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
-                    Picker("排序依据", selection: $model.sortKey) {
-                        Text("名称").tag(FileSortKey.name)
-                        Text("修改日期").tag(FileSortKey.modified)
-                        Text("大小").tag(FileSortKey.size)
+                    Picker("Sort By", selection: $model.sortKey) {
+                        Text("Name").tag(FileSortKey.name)
+                        Text("Date Modified").tag(FileSortKey.modified)
+                        Text("Size").tag(FileSortKey.size)
                     }
-                    Toggle("升序", isOn: $model.sortAscending)
+                    Toggle("Ascending", isOn: $model.sortAscending)
                 } label: {
-                    Label("排序", systemImage: "arrow.up.arrow.down")
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
                 }
-                .help("排序")
+                .help("Sort")
 
                 Button {
                     model.toggleHidden()
                 } label: {
                     Label(
-                        model.includeHidden ? "不显示隐藏文件" : "显示隐藏文件",
+                        model.includeHidden ? String(localized: "Hide Hidden Files") : String(localized: "Show Hidden Files"),
                         systemImage: model.includeHidden ? "eye.slash" : "eye"
                     )
                 }
-                .help("显示或隐藏隐藏文件")
+                .help("Show or hide hidden files")
 
                 Button {
                     model.showInspector.toggle()
                 } label: {
-                    Label("检查器", systemImage: "sidebar.right")
+                    Label("Inspector", systemImage: "sidebar.right")
                 }
-                .help("显示或隐藏检查器")
+                .help("Show or hide the inspector")
 
                 Button {
                     model.reload()
                 } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .help("刷新")
+                .help("Refresh")
             }
         }
         .task { model.reload() }
@@ -97,13 +97,13 @@ struct ContentView: View {
             model.go(to: url)
         }
         .alert(
-            "无法打开文件夹",
+            "Can’t Open Folder",
             isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } }
             )
         ) {
-            Button("好", role: .cancel) { model.errorMessage = nil }
+            Button("OK", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
         }

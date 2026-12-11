@@ -7,9 +7,9 @@ public enum DirectoryListerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .notDirectory(let url):
-            return "「\(url.lastPathComponent)」不是文件夹"
+            return String(localized: "“\(url.lastPathComponent)” is not a folder")
         case .cannotRead(let url, let error):
-            return "无法读取「\(url.lastPathComponent)」：\(error.localizedDescription)"
+            return String(localized: "Can’t read “\(url.lastPathComponent)”: \(error.localizedDescription)")
         }
     }
 }

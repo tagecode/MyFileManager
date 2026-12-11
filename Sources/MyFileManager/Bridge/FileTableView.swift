@@ -35,9 +35,9 @@ struct FileTableView: NSViewRepresentable {
             coordinator?.toggleQuickLook()
         }
 
-        addColumn(to: table, id: "name", title: "名称", width: 380, minWidth: 220, alignment: .left)
-        addColumn(to: table, id: "size", title: "大小", width: 90, minWidth: 70, alignment: .right)
-        addColumn(to: table, id: "modified", title: "修改日期", width: 150, minWidth: 120, alignment: .left)
+        addColumn(to: table, id: "name", title: String(localized: "Name"), width: 380, minWidth: 220, alignment: .left)
+        addColumn(to: table, id: "size", title: String(localized: "Size"), width: 90, minWidth: 70, alignment: .right)
+        addColumn(to: table, id: "modified", title: String(localized: "Date Modified"), width: 150, minWidth: 120, alignment: .left)
 
         let scroll = NSScrollView()
         scroll.documentView = table

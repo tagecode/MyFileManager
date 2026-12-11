@@ -12,6 +12,7 @@
 - 隐藏文件开关、按名称/修改时间/大小排序、FSEvents 监听当前文件夹并自动刷新
 - 当前文件夹即时搜索（⌘F，按名称过滤，Esc 或清空按钮退出）
 - 空格快速预览（Quick Look）
+- 中英双语，跟随系统语言，非中文系统回退英文
 - 自绘应用图标：双层玻璃文件夹里挖出一条鱼（Icon Composer 源文件在 `Icon/`）
 - `getattrlistbulk` 目录读取：20k 个文件从 12 s 降到约 1.1 s
 - 100k 项列表的性能探针（构建、排序、NSTableView reloadData）
@@ -29,6 +30,12 @@
 ./build.sh          # release，安装到 ~/Applications/MyFileManager.app
 ./build.sh --debug  # debug
 ./build.sh --open   # 安装后重启并打开
+```
+
+多语言资源在 `Localization/`，构建时由 `xcstringstool` 编译进 app。改动文案后跑：
+
+```bash
+./tools/check-localization.sh
 ```
 
 没有 Apple Development 证书时会自动 ad-hoc 签名，本机可用。首次打开如果被 Gatekeeper 拦截，

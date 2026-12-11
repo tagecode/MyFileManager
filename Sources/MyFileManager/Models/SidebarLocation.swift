@@ -14,20 +14,20 @@ struct SidebarLocation: Identifiable, Hashable {
     static var favorites: [SidebarLocation] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         var result: [SidebarLocation] = [
-            SidebarLocation(id: home, name: "主目录", symbol: "house")
+            SidebarLocation(id: home, name: String(localized: "Home"), symbol: "house")
         ]
         let entries: [(String, String, String)] = [
-            ("桌面", "desktopcomputer", "Desktop"),
-            ("文稿", "doc.text", "Documents"),
-            ("下载", "arrow.down.circle", "Downloads"),
-            ("影片", "film", "Movies"),
-            ("音乐", "music.note", "Music"),
-            ("图片", "photo", "Pictures"),
+            ("Desktop", "desktopcomputer", "Desktop"),
+            ("Documents", "doc.text", "Documents"),
+            ("Downloads", "arrow.down.circle", "Downloads"),
+            ("Movies", "film", "Movies"),
+            ("Music", "music.note", "Music"),
+            ("Pictures", "photo", "Pictures"),
         ]
         for (name, symbol, path) in entries {
             let url = home.appending(path: path)
             if FileManager.default.fileExists(atPath: url.path) {
-                result.append(SidebarLocation(id: url, name: name, symbol: symbol))
+                result.append(SidebarLocation(id: url, name: NSLocalizedString(name, comment: ""), symbol: symbol))
             }
         }
         return result
@@ -35,12 +35,12 @@ struct SidebarLocation: Identifiable, Hashable {
 
     static var volumes: [SidebarLocation] {
         var result = [
-            SidebarLocation(id: URL(fileURLWithPath: "/"), name: "Macintosh HD", symbol: "internaldrive")
+            SidebarLocation(id: URL(fileURLWithPath: "/"), name: String(localized: "Macintosh HD"), symbol: "internaldrive")
         ]
         let icloud = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
         if FileManager.default.fileExists(atPath: icloud.path) {
-            result.append(SidebarLocation(id: icloud, name: "iCloud Drive", symbol: "icloud"))
+            result.append(SidebarLocation(id: icloud, name: String(localized: "iCloud Drive"), symbol: "icloud"))
         }
         let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsLocalKey]
         for url in FileManager.default.mountedVolumeURLs(

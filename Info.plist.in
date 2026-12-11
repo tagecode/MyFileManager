@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.tagecode.MyFileManager</string>
-<key>CFBundleName</key><string>摸鱼文件管理器</string>
-<key>CFBundleDisplayName</key><string>摸鱼文件管理器</string>
+<key>CFBundleName</key><string>MyFileManager</string>
+<key>CFBundleDisplayName</key><string>MyFileManager</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleExecutable</key><string>MyFileManager</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>

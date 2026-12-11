@@ -18,16 +18,20 @@ struct InspectorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if model.selectedItems.count > 1 {
-                ContentUnavailableView(
-                    "\(model.selectedItems.count) 个项目",
-                    systemImage: "square.stack",
-                    description: Text("多选时不显示聚合详情")
-                )
+                ContentUnavailableView {
+                    Label {
+                        Text(verbatim: L10n.items(model.selectedItems.count))
+                    } icon: {
+                        Image(systemName: "square.stack")
+                    }
+                } description: {
+                    Text("Details are unavailable for multiple selection.")
+                }
             } else {
                 ContentUnavailableView(
-                    "未选择项目",
+                    "No Selection",
                     systemImage: "sidebar.right",
-                    description: Text("选择文件或文件夹查看详情")
+                    description: Text("Select a file or folder to see its details.")
                 )
             }
         }
@@ -48,15 +52,15 @@ struct InspectorView: View {
 
     private func info(for item: FileItem) -> some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 9) {
-            infoRow("种类", kind(for: item))
-            infoRow("大小", size(for: item))
-            infoRow("修改时间", item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "—")
-            infoRow("创建时间", item.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "—")
+            infoRow(String(localized: "Kind"), kind(for: item))
+            infoRow(String(localized: "Size"), size(for: item))
+            infoRow(String(localized: "Date Modified"), item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "—")
+            infoRow(String(localized: "Date Created"), item.createdAt?.formatted(date: .abbreviated, time: .shortened) ?? "—")
             if item.isUbiquitous {
                 infoRow("iCloud", cloud(for: item))
             }
             Divider().gridCellColumns(2)
-            infoRow("路径", item.url.path)
+            infoRow(String(localized: "Path"), item.url.path)
         }
     }
 
@@ -71,11 +75,11 @@ struct InspectorView: View {
     }
 
     private func kind(for item: FileItem) -> String {
-        if item.isSymbolicLink { return "符号链接" }
-        if item.isPackage { return "包" }
-        if item.isDirectory { return "文件夹" }
+        if item.isSymbolicLink { return String(localized: "Symbolic Link") }
+        if item.isPackage { return String(localized: "Package") }
+        if item.isDirectory { return String(localized: "Folder") }
         let ext = item.url.pathExtension
-        return ext.isEmpty ? "文件" : "\(ext.uppercased()) 文件"
+        return ext.isEmpty ? String(localized: "File") : String(localized: "\(ext.uppercased()) File")
     }
 
     private func size(for item: FileItem) -> String {
@@ -86,10 +90,10 @@ struct InspectorView: View {
 
     private func cloud(for item: FileItem) -> String {
         switch item.cloudStatus {
-        case .local: return "已下载"
-        case .notDownloaded: return "仅云端"
-        case .downloading: return "正在下载"
-        case .unknown: return "未知"
+        case .local: return String(localized: "Downloaded")
+        case .notDownloaded: return String(localized: "In the Cloud")
+        case .downloading: return String(localized: "Downloading")
+        case .unknown: return String(localized: "Unknown")
         }
     }
 }
