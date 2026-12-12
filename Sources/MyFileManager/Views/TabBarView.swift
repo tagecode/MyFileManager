@@ -3,7 +3,6 @@ import SwiftUI
 
 struct TabBarView: View {
     @Bindable var model: AppModel
-    @State private var hoveredID: UUID?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -52,9 +51,9 @@ struct TabBarView: View {
             }
             .buttonStyle(.plain)
 
-            // Always reserve the close button's space, otherwise showing it on
-            // hover moves the chip under the pointer and the button flickers.
-            let showsClose = active || hoveredID == tab.id
+            // Always visible: a hover-only button kept disappearing when the
+            // pointer crossed the title/button boundary. The space is permanent
+            // so the chip never resizes.
             Button {
                 model.closeTab(id: tab.id)
             } label: {
@@ -65,14 +64,16 @@ struct TabBarView: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 6)
-            .opacity(showsClose ? 1 : 0)
-            .allowsHitTesting(showsClose)
+            .opacity(active ? 0.9 : 0.55)
             .help("Close Tab")
         }
         .frame(height: 32)
         .background(active ? Color(nsColor: .controlBackgroundColor) : .clear)
-        .onHover { inside in
-            hoveredID = inside ? tab.id : (hoveredID == tab.id ? nil : hoveredID)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(.tint)
+                .frame(height: 2.5)
+                .opacity(active ? 1 : 0)
         }
         .contextMenu {
             Button("New Tab") { model.newTab() }
