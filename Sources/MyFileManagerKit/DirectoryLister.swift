@@ -44,8 +44,16 @@ public enum DirectoryLister {
             return try itemsUsingResourceValues(at: url, includeHidden: includeHidden)
         }
         do {
-            return try BulkDirectoryLister.items(at: url, includeHidden: includeHidden)
+            let items = try BulkDirectoryLister.items(at: url, includeHidden: includeHidden)
                 .map(resolvingSymlink)
+            // The bulk reader reports a symlink as a non-folder. Once it is
+            // resolved into a folder, the name order no longer puts it with
+            // the other folders, so restore the folders-first invariant. This
+            // only costs a sort in folders that actually contain such links.
+            if items.contains(where: { $0.isSymbolicLink && $0.isDirectory }) {
+                return FileSort.sorted(items)
+            }
+            return items
         } catch {
             return try itemsUsingResourceValues(at: url, includeHidden: includeHidden)
         }

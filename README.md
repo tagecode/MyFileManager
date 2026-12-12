@@ -84,6 +84,8 @@ APP_LAUNCH_METRICS=1 "$HOME/Applications/MyFileManager.app/Contents/MacOS/MyFile
 ```
 
 当前机器的实测、门禁判定与优化计划见 [docs/M0-verification.md](docs/M0-verification.md)。
+P0 验收矩阵、M1/M2 任务拆解和可运行的 smoke check 见
+[docs/P0-acceptance.md](docs/P0-acceptance.md)，入口是 `tools/p0-smoke.sh`。
 
 ## 结构
 
