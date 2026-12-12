@@ -56,6 +56,40 @@ struct MyFileManagerApp: App {
             .disabled(model.selection.isEmpty || model.mutation != nil)
         }
 
+        CommandGroup(replacing: .pasteboard) {
+            Button("Cut") {
+                model.cutSelection()
+            }
+            .keyboardShortcut("x")
+            .disabled(model.selection.isEmpty || model.mutation != nil)
+
+            Button("Copy") {
+                model.copySelection()
+            }
+            .keyboardShortcut("c")
+            .disabled(model.selection.isEmpty || model.mutation != nil)
+
+            Button("Paste") {
+                model.paste()
+            }
+            .keyboardShortcut("v")
+            .disabled(model.mutation != nil)
+
+            Divider()
+
+            Button("Duplicate") {
+                model.duplicateSelection()
+            }
+            .keyboardShortcut("d")
+            .disabled(model.selection.isEmpty || model.mutation != nil)
+
+            Button("Move Items Here") {
+                model.paste(move: true)
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .disabled(model.mutation != nil)
+        }
+
         CommandGroup(after: .pasteboard) {
             Divider()
             Button("Find") {

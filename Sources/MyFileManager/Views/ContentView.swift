@@ -1,3 +1,4 @@
+import AppKit
 import MyFileManagerKit
 import SwiftUI
 
@@ -16,6 +17,9 @@ struct ContentView: View {
                 InspectorView(model: model)
                     .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 400)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPasteboardState()
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {

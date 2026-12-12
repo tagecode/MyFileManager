@@ -13,6 +13,7 @@ struct FileTableView: NSViewRepresentable {
     let onOpen: (FileItem) -> Void
     let onRename: (FileItem, String) -> Void
     let onRenameUnavailable: () -> Void
+    let onDrop: ([URL], FileItem?, Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -30,6 +31,9 @@ struct FileTableView: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.doubleClickRow)
+        table.registerForDraggedTypes([.fileURL])
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         table.onRename = { [weak coordinator = context.coordinator] in
             coordinator?.beginRename()
         }
@@ -104,6 +108,63 @@ struct FileTableView: NSViewRepresentable {
 
         func numberOfRows(in tableView: NSTableView) -> Int { items.count }
 
+        // MARK: - Dragging
+
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+            guard row >= 0, row < items.count else { return nil }
+            return items[row].url as NSURL
+        }
+
+        func tableView(
+            _ tableView: NSTableView,
+            draggingSession session: NSDraggingSession,
+            sourceOperationMaskFor context: NSDraggingContext
+        ) -> NSDragOperation {
+            [.copy, .move]
+        }
+
+        func tableView(
+            _ tableView: NSTableView,
+            validateDrop info: NSDraggingInfo,
+            proposedRow row: Int,
+            proposedDropOperation dropOperation: NSTableView.DropOperation
+        ) -> NSDragOperation {
+            let pasteboard = info.draggingPasteboard
+            guard pasteboard.canReadObject(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) else { return [] }
+            if row >= 0, row < items.count, items[row].isDirectory {
+                tableView.setDropRow(row, dropOperation: .on)
+            }
+            if NSEvent.modifierFlags.contains(.command) {
+                return .move
+            }
+            return .copy
+        }
+
+        func tableView(
+            _ tableView: NSTableView,
+            acceptDrop info: NSDraggingInfo,
+            row: Int,
+            dropOperation: NSTableView.DropOperation
+        ) -> Bool {
+            let objects = info.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL]
+            guard let urls = objects, !urls.isEmpty else { return false }
+
+            let target: FileItem?
+            if dropOperation == .on, row >= 0, row < items.count, items[row].isDirectory {
+                target = items[row]
+            } else {
+                target = nil
+            }
+            parent.onDrop(urls, target, NSEvent.modifierFlags.contains(.command))
+            return true
+        }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard row >= 0, row < items.count, let identifier = tableColumn?.identifier else { return nil }
             let item = items[row]
@@ -172,7 +233,7 @@ struct FileTableView: NSViewRepresentable {
             let image = NSImageView()
             image.translatesAutoresizingMaskIntoConstraints = false
             image.imageScaling = .scaleProportionallyDown
-            let text = NSTextField(labelWithString: "")
+            let text = NameTextField(labelWithString: "")
             text.translatesAutoresizingMaskIntoConstraints = false
             text.lineBreakMode = .byTruncatingMiddle
             text.font = .systemFont(ofSize: NSFont.systemFontSize)
@@ -208,7 +269,7 @@ struct FileTableView: NSViewRepresentable {
             }
             let cell = NSTableCellView()
             cell.identifier = identifier
-            let text = NSTextField(labelWithString: "")
+            let text = NameTextField(labelWithString: "")
             text.translatesAutoresizingMaskIntoConstraints = false
             text.alignment = alignment
             text.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
@@ -318,6 +379,14 @@ struct FileTableView: NSViewRepresentable {
             guard let size = item.size else { return "—" }
             return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
         }
+    }
+}
+
+/// Lets clicks and drags pass through the label to the table. The field only
+/// takes hit tests while it is the active rename editor.
+final class NameTextField: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isEditable ? super.hitTest(point) : nil
     }
 }
 

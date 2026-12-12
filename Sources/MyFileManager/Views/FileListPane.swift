@@ -12,7 +12,10 @@ struct FileListPane: View {
                 renameToken: model.renameRequestToken,
                 onOpen: { item in model.open(item) },
                 onRename: { item, name in model.rename(item, to: name) },
-                onRenameUnavailable: { model.showBatchRenameNotice() }
+                onRenameUnavailable: { model.showBatchRenameNotice() },
+                onDrop: { urls, target, move in
+                    model.importItems(urls, into: target?.url ?? model.currentURL, move: move)
+                }
             )
             .opacity(model.isLoading && shown.isEmpty ? 0 : 1)
 

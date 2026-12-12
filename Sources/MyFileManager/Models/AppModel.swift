@@ -46,6 +46,10 @@ final class AppModel {
     /// changes, so the menu and the Return key share one code path.
     var renameRequestToken = 0
 
+    /// Bumped whenever the pasteboard changes so Paste/Move menu items
+    /// revalidate when files are copied in another app.
+    var pasteboardRevision = 0
+
     var mutation: MutationProgress?
     @ObservationIgnored var mutationTask: Task<Void, Never>?
     @ObservationIgnored var mutationCancellation: MutationCancellation?

@@ -267,7 +267,7 @@ extension AppModel {
         }
     }
 
-    private func advanceMutation(to completed: Int) {
+    func advanceMutation(to completed: Int) {
         guard var progress = mutation else { return }
         progress.completed = completed
         mutation = progress
@@ -368,7 +368,7 @@ extension AppModel {
         return lines.joined(separator: "\n")
     }
 
-    private func showFailures(title: String, failures: [String]) {
+    func showFailures(title: String, failures: [String]) {
         let alert = NSAlert()
         alert.messageText = title
         let shown = failures.prefix(6).joined(separator: "\n")
