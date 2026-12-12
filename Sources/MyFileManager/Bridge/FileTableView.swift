@@ -17,6 +17,7 @@ struct FileTableView: NSViewRepresentable {
     let onRename: (FileItem, String) -> Void
     let onRenameUnavailable: () -> Void
     let onDrop: ([URL], FileItem?, Bool) -> Void
+    let hiddenColumns: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -89,6 +90,12 @@ struct FileTableView: NSViewRepresentable {
             let shrank = items.count < coordinator.items.count
             coordinator.items = items
             table.reloadData()
+            table.beginUpdates()
+            for column in table.tableColumns where column.identifier.rawValue != "name" {
+                column.isHidden = hiddenColumns.contains(column.identifier.rawValue)
+            }
+            table.endUpdates()
+            table.headerView?.needsDisplay = true
             if shrank {
                 // Do not scroll here: NSScrollView accounts for the header a
                 // second time and hides the only remaining row.

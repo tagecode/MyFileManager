@@ -27,6 +27,17 @@ final class AppModel {
         }
     }
 
+    var hiddenColumns: Set<String> = Set(
+        (UserDefaults.standard.string(forKey: "list.hiddenColumns") ?? "")
+            .split(separator: ",").map(String.init)
+    )
+
+    func toggleColumn(_ id: String) {
+        guard id != "name" else { return }
+        if hiddenColumns.contains(id) { hiddenColumns.remove(id) } else { hiddenColumns.insert(id) }
+        UserDefaults.standard.set(hiddenColumns.sorted().joined(separator: ","), forKey: "list.hiddenColumns")
+    }
+
     var sortKey: FileSortKey = .name {
         didSet { resort() }
     }
@@ -406,12 +417,9 @@ final class AppModel {
         let hidden = includeHidden
         let bulk = DirectoryLister.usesBulkReader(at: url)
         let tabID = activeTabID
-        let benchmark = ProcessInfo.processInfo.environment["APP_LOAD_LOG"] != nil
         isLoading = true
 
         loadTask = Task { [weak self] in
-            let clock = ContinuousClock()
-            let start = clock.now
             var showedNames = false
             do {
                 if bulk {
@@ -423,8 +431,6 @@ final class AppModel {
                     showedNames = true
                     self.isLoading = false
                     self.startWatching()
-                    if benchmark {
-                    }
                 }
 
                 let listed = try await Task.detached(priority: .userInitiated) {
@@ -447,8 +453,6 @@ final class AppModel {
                     } else {
                         self.items = FileSort.sorted(tagged, by: self.sortKey, ascending: self.sortAscending)
                     }
-                }
-                if benchmark {
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }

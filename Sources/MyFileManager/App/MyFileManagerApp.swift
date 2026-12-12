@@ -24,6 +24,10 @@ struct MyFileManagerApp: App {
         .windowResizability(.contentSize)
     }
 
+    private func columnTitle(_ key: String, _ id: String) -> String {
+        (model.hiddenColumns.contains(id) ? "" : "✓ ") + String(localized: String.LocalizationValue(key))
+    }
+
     @CommandsBuilder
     private var appCommands: some Commands {
         CommandGroup(replacing: .undoRedo) {
@@ -175,6 +179,13 @@ struct MyFileManagerApp: App {
                 .keyboardShortcut(KeyEquivalent(Character("\(number)")))
                 .disabled(number > model.tabs.count)
             }
+        }
+
+        CommandMenu("Columns") {
+            Button(columnTitle("Size", "size")) { model.toggleColumn("size") }
+            Button(columnTitle("Date Modified", "modified")) { model.toggleColumn("modified") }
+            Button(columnTitle("Kind", "kind")) { model.toggleColumn("kind") }
+            Button(columnTitle("Tags", "tags")) { model.toggleColumn("tags") }
         }
 
         CommandMenu("Go") {

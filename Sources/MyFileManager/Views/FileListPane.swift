@@ -18,7 +18,8 @@ struct FileListPane: View {
                 onRenameUnavailable: { model.showBatchRenameNotice() },
                 onDrop: { urls, target, move in
                     model.importItems(urls, into: target?.url ?? model.currentURL, move: move)
-                }
+                },
+                hiddenColumns: model.hiddenColumns
             )
             .opacity(model.isLoading && shown.isEmpty ? 0 : 1)
 
