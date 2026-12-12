@@ -141,19 +141,23 @@ struct SidebarTable: NSViewRepresentable {
                 let cell = SidebarCell(reusableIdentifier: "location")
                 cell.show(location)
                 if location.isBookmark {
-                    let menu = NSMenu()
-                    let remove = NSMenuItem(
-                        title: String(localized: "Remove Bookmark"),
-                        action: #selector(removeBookmark(_:)),
-                        keyEquivalent: ""
-                    )
-                    remove.target = self
-                    remove.representedObject = location.id
-                    menu.addItem(remove)
-                    cell.menu = menu
+                    cell.menu = bookmarkMenu(for: location)
                 }
                 return cell
             }
+        }
+
+        private func bookmarkMenu(for location: SidebarLocation) -> NSMenu {
+            let menu = NSMenu()
+            let remove = NSMenuItem(
+                title: String(localized: "Remove Bookmark"),
+                action: #selector(removeBookmark(_:)),
+                keyEquivalent: ""
+            )
+            remove.target = self
+            remove.representedObject = location.id
+            menu.addItem(remove)
+            return menu
         }
 
         @objc private func removeBookmark(_ sender: NSMenuItem) {

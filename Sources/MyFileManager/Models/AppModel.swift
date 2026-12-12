@@ -136,6 +136,31 @@ final class AppModel {
         BookmarkStore.save(bookmarks)
     }
 
+    func renameBookmark(_ url: URL, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = bookmarks.firstIndex(where: { $0.id.standardizedFileURL.path == url.standardizedFileURL.path })
+        else { return }
+        let bookmark = bookmarks[index]
+        bookmarks[index] = SidebarLocation(
+            id: bookmark.id,
+            name: trimmed,
+            symbol: bookmark.symbol,
+            detail: bookmark.detail,
+            isBookmark: true
+        )
+        BookmarkStore.save(bookmarks)
+    }
+
+    func moveBookmark(_ url: URL, by offset: Int) {
+        guard let index = bookmarks.firstIndex(where: { $0.id.standardizedFileURL.path == url.standardizedFileURL.path }) else { return }
+        let target = min(max(index + offset, 0), bookmarks.count - 1)
+        guard target != index else { return }
+        let bookmark = bookmarks.remove(at: index)
+        bookmarks.insert(bookmark, at: target)
+        BookmarkStore.save(bookmarks)
+    }
+
     func addBookmarkToSidebar() {
         addBookmark(currentURL)
     }
@@ -147,6 +172,39 @@ final class AppModel {
 
     func removeCurrentFolderFromSidebar() {
         removeBookmark(currentURL)
+    }
+
+    private var currentBookmarkIndex: Int? {
+        let path = currentURL.standardizedFileURL.path
+        return bookmarks.firstIndex { $0.id.standardizedFileURL.path == path }
+    }
+
+    var canRenameCurrentBookmark: Bool { currentBookmarkIndex != nil }
+    var canMoveBookmarkUp: Bool { (currentBookmarkIndex ?? 0) > 0 }
+    var canMoveBookmarkDown: Bool {
+        guard let index = currentBookmarkIndex else { return false }
+        return index < bookmarks.count - 1
+    }
+
+    func renameCurrentBookmark() {
+        guard let index = currentBookmarkIndex else { return }
+        let bookmark = bookmarks[index]
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Rename Bookmark")
+        alert.informativeText = String(localized: "The folder itself is not renamed.")
+        let field = NSTextField(string: bookmark.name)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: String(localized: "Rename"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        renameBookmark(bookmark.id, to: field.stringValue)
+    }
+
+    func moveCurrentBookmark(by offset: Int) {
+        guard let index = currentBookmarkIndex else { return }
+        moveBookmark(bookmarks[index].id, by: offset)
     }
 
     var currentFolderName: String {
@@ -366,7 +424,6 @@ final class AppModel {
                     self.isLoading = false
                     self.startWatching()
                     if benchmark {
-                        fputs("[load] names \(clock.now - start)\n", stderr)
                     }
                 }
 
@@ -392,7 +449,6 @@ final class AppModel {
                     }
                 }
                 if benchmark {
-                    fputs("[load] full \(clock.now - start)\n", stderr)
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }

@@ -51,6 +51,23 @@ struct MyFileManagerApp: App {
             .keyboardShortcut("d", modifiers: [.command, .shift, .option])
             .disabled(!model.canRemoveCurrentFolderFromSidebar)
 
+            Button("Rename Bookmark…") {
+                model.renameCurrentBookmark()
+            }
+            .disabled(!model.canRenameCurrentBookmark)
+
+            Button("Move Bookmark Up") {
+                model.moveCurrentBookmark(by: -1)
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(!model.canMoveBookmarkUp)
+
+            Button("Move Bookmark Down") {
+                model.moveCurrentBookmark(by: 1)
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(!model.canMoveBookmarkDown)
+
             Button("Close Tab") {
                 model.closeTab(id: model.activeTabID)
             }
