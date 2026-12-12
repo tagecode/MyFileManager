@@ -11,18 +11,12 @@ struct PathBarView: View {
     @State private var tabCandidates: [String] = []
     @State private var tabIndex = 0
     @State private var applyingCompletion = false
+    @State private var copied = false
 
     var body: some View {
         Group {
             if editing {
-                PathTextField(
-                    text: $draft,
-                    focusToken: focusToken,
-                    onSubmit: submit,
-                    onCancel: cancel,
-                    onComplete: complete
-                )
-                .frame(width: 420, height: 24)
+                editor
             } else {
                 breadcrumb
             }
@@ -38,6 +32,38 @@ struct PathBarView: View {
         .onChange(of: model.currentURL) { _, _ in
             if editing { cancel() }
         }
+    }
+
+    private var editor: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "folder")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            PathTextField(
+                text: $draft,
+                focusToken: focusToken,
+                onSubmit: submit,
+                onCancel: cancel,
+                onComplete: complete
+            )
+            .frame(maxWidth: .infinity, minHeight: 20)
+            Text("Tab completes · Return goes")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(.tint, lineWidth: 1)
+        )
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var breadcrumb: some View {
@@ -80,6 +106,17 @@ struct PathBarView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            Spacer(minLength: 8)
+            Button {
+                copy(model.currentURL.path)
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(copied ? Color.green : .secondary)
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .help(copied ? String(localized: "Copied") : String(localized: "Copy Path"))
         }
         .padding(.horizontal, 8)
         .frame(minWidth: 220, maxWidth: .infinity, minHeight: 24, alignment: .leading)
@@ -143,6 +180,11 @@ struct PathBarView: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(path, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            copied = false
+        }
     }
 }
 
@@ -174,11 +216,13 @@ private struct PathTextField: NSViewRepresentable {
         let field = NSTextField()
         field.delegate = context.coordinator
         field.placeholderString = String(localized: "Enter a path")
-        field.font = .systemFont(ofSize: 13)
-        field.isBordered = true
-        field.bezelStyle = .roundedBezel
-        field.focusRingType = .exterior
+        field.font = .systemFont(ofSize: 12)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.textColor = .labelColor
         field.lineBreakMode = .byTruncatingMiddle
+        field.usesSingleLineMode = true
         return field
     }
 
@@ -202,9 +246,20 @@ private struct PathTextField: NSViewRepresentable {
 
         init(parent: PathTextField) { self.parent = parent }
 
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            guard let editor = (notification.object as? NSTextField)?.currentEditor() as? NSTextView else { return }
+            editor.isContinuousSpellCheckingEnabled = false
+            editor.isGrammarCheckingEnabled = false
+            editor.isAutomaticSpellingCorrectionEnabled = false
+            editor.isAutomaticTextCompletionEnabled = false
+            editor.selectedTextAttributes = [
+                .backgroundColor: NSColor.selectedTextBackgroundColor,
+                .foregroundColor: NSColor.selectedTextColor,
+            ]
+        }
+
         func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            parent.text = field.stringValue
+            parent.text = (notification.object as? NSTextField)?.stringValue ?? ""
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -212,11 +267,11 @@ private struct PathTextField: NSViewRepresentable {
             case #selector(NSResponder.insertTab(_:)):
                 parent.onComplete()
                 return true
-            case #selector(NSResponder.insertNewline(_:)):
-                parent.onSubmit()
-                return true
             case #selector(NSResponder.cancelOperation(_:)):
                 parent.onCancel()
+                return true
+            case #selector(NSResponder.insertNewline(_:)):
+                parent.onSubmit()
                 return true
             default:
                 return false
