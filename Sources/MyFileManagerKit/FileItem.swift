@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// One entry in a directory listing. Immutable snapshot, safe to pass across tasks.
 public struct FileItem: Identifiable, Hashable, Sendable {
@@ -20,6 +21,10 @@ public struct FileItem: Identifiable, Hashable, Sendable {
     public let createdAt: Date?
     public let isUbiquitous: Bool
     public let cloudStatus: CloudStatus
+    /// Localized type description when it was cheap to ask for, e.g. "PNG image".
+    public let kind: String?
+    /// Finder tags. Empty for the bulk reader, which cannot read them cheaply.
+    public let tags: [String]
 
     public init(
         id: URL,
@@ -32,7 +37,9 @@ public struct FileItem: Identifiable, Hashable, Sendable {
         modified: Date?,
         createdAt: Date?,
         isUbiquitous: Bool,
-        cloudStatus: CloudStatus
+        cloudStatus: CloudStatus,
+        kind: String? = nil,
+        tags: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -45,12 +52,25 @@ public struct FileItem: Identifiable, Hashable, Sendable {
         self.createdAt = createdAt
         self.isUbiquitous = isUbiquitous
         self.cloudStatus = cloudStatus
+        self.kind = kind
+        self.tags = tags
     }
 
     public var url: URL { id }
 
     /// True when a double click should enter the item instead of opening it.
     public var isBrowsableDirectory: Bool { isDirectory && !isPackage }
+
+    /// Kind is shown in the list even when the bulk reader had no description.
+    public var displayKind: String {
+        if let kind, !kind.isEmpty { return kind }
+        if isPackage { return String(localized: "Application") }
+        if isDirectory { return String(localized: "Folder") }
+        if let type = UTType(filenameExtension: url.pathExtension) {
+            return type.localizedDescription ?? String(localized: "Document")
+        }
+        return String(localized: "Document")
+    }
 }
 
 public enum FileSortKey: String, CaseIterable, Sendable {

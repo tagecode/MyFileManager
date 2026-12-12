@@ -7,10 +7,12 @@ struct SidebarView: View {
         SidebarTable(
             selection: $model.sidebarSelection,
             favorites: SidebarLocation.favorites,
-            volumes: SidebarLocation.volumes,
+            volumes: model.volumes,
+            bookmarks: model.bookmarks,
             onDrop: { urls, target, move in
                 model.importItems(urls, into: target, move: move)
-            }
+            },
+            onRemoveBookmark: { model.removeBookmark($0) }
         )
     }
 }

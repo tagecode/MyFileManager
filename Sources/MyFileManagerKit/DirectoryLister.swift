@@ -26,6 +26,8 @@ public enum DirectoryLister {
         .isUbiquitousItemKey,
         .ubiquitousItemDownloadingStatusKey,
         .localizedNameKey,
+        .localizedTypeDescriptionKey,
+        .tagNamesKey,
     ]
 
     /// Shallow listing of a folder. Hidden entries are skipped unless asked for.
@@ -34,6 +36,20 @@ public enum DirectoryLister {
     /// than `URL.resourceValues` on large directories. iCloud folders keep the
     /// resource-values path because only it reports download state; anything
     /// `getattrlistbulk` cannot handle falls back to the same path.
+    public static func usesBulkReader(at url: URL) -> Bool { !isUbiquitous(url) }
+
+    /// Fast name-only pass used for the first paint of a local folder.
+    public static func names(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
+        guard usesBulkReader(at: url) else {
+            return try itemsUsingResourceValues(at: url, includeHidden: includeHidden)
+        }
+        // Deliberately unsorted: sorting 100k localized names costs seconds.
+        // The view shows the filesystem order for the first paint and the full
+        // listing replaces it with the sorted, complete result.
+        return try BulkDirectoryLister.names(at: url, includeHidden: includeHidden)
+            .map { $0.isSymbolicLink ? resolvingSymlink($0) : $0 }
+    }
+
     public static func items(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {

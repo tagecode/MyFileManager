@@ -39,6 +39,18 @@ struct MyFileManagerApp: App {
             }
             .keyboardShortcut("t")
 
+            Button("Add to Sidebar") {
+                model.addBookmarkToSidebar()
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(!model.canAddCurrentFolderToSidebar)
+
+            Button("Remove from Sidebar") {
+                model.removeCurrentFolderFromSidebar()
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift, .option])
+            .disabled(!model.canRemoveCurrentFolderFromSidebar)
+
             Button("Close Tab") {
                 model.closeTab(id: model.activeTabID)
             }

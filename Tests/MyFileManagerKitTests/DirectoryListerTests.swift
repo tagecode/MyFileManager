@@ -36,3 +36,24 @@ final class DirectoryListerTests: XCTestCase {
         XCTAssertThrowsError(try DirectoryLister.items(at: root.appendingPathComponent("note.txt")))
     }
 }
+
+final class NamesListingTests: XCTestCase {
+    func testNamesReturnsEntriesWithoutSizes() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MFMNames-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["a.txt", "b.txt", "Folder"] {
+            if name == "Folder" {
+                try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+            } else {
+                try Data("x".utf8).write(to: root.appendingPathComponent(name))
+            }
+        }
+        let names = try DirectoryLister.names(at: root)
+        XCTAssertEqual(Set(names.map(\.name)), ["a.txt", "b.txt", "Folder"])
+        XCTAssertTrue(names.allSatisfy { $0.size == nil && $0.modified == nil })
+        let full = try DirectoryLister.items(at: root)
+        XCTAssertEqual(Set(full.map(\.name)), Set(names.map(\.name)))
+    }
+}

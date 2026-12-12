@@ -48,10 +48,14 @@ struct FileTableView: NSViewRepresentable {
             coordinator?.toggleQuickLook()
         }
 
-        addColumn(to: table, id: "name", title: String(localized: "Name"), width: 380, minWidth: 220, alignment: .left)
-        addColumn(to: table, id: "size", title: String(localized: "Size"), width: 90, minWidth: 70, alignment: .right)
-        addColumn(to: table, id: "modified", title: String(localized: "Date Modified"), width: 150, minWidth: 120, alignment: .left)
+        addColumn(to: table, id: "name", title: String(localized: "Name"), width: 250, minWidth: 170, alignment: .left)
+        addColumn(to: table, id: "size", title: String(localized: "Size"), width: 64, minWidth: 56, alignment: .right)
+        addColumn(to: table, id: "modified", title: String(localized: "Date Modified"), width: 112, minWidth: 100, alignment: .left)
+        addColumn(to: table, id: "kind", title: String(localized: "Kind"), width: 90, minWidth: 76, alignment: .left)
+        addColumn(to: table, id: "tags", title: String(localized: "Tags"), width: 96, minWidth: 80, alignment: .left)
         table.tableColumns.first?.isEditable = true
+        table.autosaveName = "FileListColumns2"
+        table.autosaveTableColumns = true
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -263,7 +267,15 @@ struct FileTableView: NSViewRepresentable {
                 return cell
             case "modified":
                 let cell = textCell(in: tableView, identifier: identifier, alignment: .left)
-                cell.textField?.stringValue = item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "—"
+                cell.textField?.stringValue = item.modified?.formatted(date: .numeric, time: .shortened) ?? "—"
+                return cell
+            case "kind":
+                let cell = textCell(in: tableView, identifier: identifier, alignment: .left)
+                cell.textField?.stringValue = item.displayKind
+                return cell
+            case "tags":
+                let cell = textCell(in: tableView, identifier: identifier, alignment: .left)
+                cell.textField?.stringValue = item.tags.isEmpty ? "—" : item.tags.joined(separator: ", ")
                 return cell
             default:
                 return nil

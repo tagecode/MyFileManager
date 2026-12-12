@@ -9,7 +9,9 @@ struct SidebarTable: NSViewRepresentable {
     @Binding var selection: URL?
     let favorites: [SidebarLocation]
     let volumes: [SidebarLocation]
+    let bookmarks: [SidebarLocation]
     let onDrop: ([URL], URL, Bool) -> Void
+    let onRemoveBookmark: (URL) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -73,10 +75,14 @@ struct SidebarTable: NSViewRepresentable {
         }
 
         func rebuildRows() {
-            let newRows = [Row.header(String(localized: "Favorites"))]
+            var newRows = [Row.header(String(localized: "Favorites"))]
                 + parent.favorites.map(Row.location)
                 + [Row.header(String(localized: "Locations"))]
                 + parent.volumes.map(Row.location)
+            if !parent.bookmarks.isEmpty {
+                newRows += [Row.header(String(localized: "Bookmarks"))]
+                newRows += parent.bookmarks.map(Row.location)
+            }
             guard newRows.count != rows.count
                 || zip(newRows, rows).contains(where: { !same($0, $1) })
             else { return }
@@ -134,8 +140,25 @@ struct SidebarTable: NSViewRepresentable {
             case let .location(location):
                 let cell = SidebarCell(reusableIdentifier: "location")
                 cell.show(location)
+                if location.isBookmark {
+                    let menu = NSMenu()
+                    let remove = NSMenuItem(
+                        title: String(localized: "Remove Bookmark"),
+                        action: #selector(removeBookmark(_:)),
+                        keyEquivalent: ""
+                    )
+                    remove.target = self
+                    remove.representedObject = location.id
+                    menu.addItem(remove)
+                    cell.menu = menu
+                }
                 return cell
             }
+        }
+
+        @objc private func removeBookmark(_ sender: NSMenuItem) {
+            guard let url = sender.representedObject as? URL else { return }
+            parent.onRemoveBookmark(url)
         }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
@@ -190,6 +213,7 @@ struct SidebarTable: NSViewRepresentable {
 private final class SidebarCell: NSTableCellView {
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
 
     init(reusableIdentifier: String) {
         super.init(frame: .zero)
@@ -198,8 +222,15 @@ private final class SidebarCell: NSTableCellView {
         icon.imageScaling = .scaleProportionallyDown
         title.translatesAutoresizingMaskIntoConstraints = false
         title.lineBreakMode = .byTruncatingTail
+        detail.translatesAutoresizingMaskIntoConstraints = false
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = .secondaryLabelColor
+        detail.alignment = .right
+        detail.lineBreakMode = .byTruncatingTail
+        detail.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(icon)
         addSubview(title)
+        addSubview(detail)
         imageView = icon
         textField = title
         NSLayoutConstraint.activate([
@@ -208,8 +239,10 @@ private final class SidebarCell: NSTableCellView {
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: detail.leadingAnchor, constant: -6),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            detail.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -217,6 +250,7 @@ private final class SidebarCell: NSTableCellView {
 
     func showHeader(_ text: String) {
         icon.isHidden = true
+        detail.isHidden = true
         title.stringValue = text
         title.font = .systemFont(ofSize: 11, weight: .semibold)
         title.textColor = .secondaryLabelColor
@@ -224,6 +258,8 @@ private final class SidebarCell: NSTableCellView {
 
     func show(_ location: SidebarLocation) {
         icon.isHidden = false
+        detail.isHidden = location.detail == nil
+        detail.stringValue = location.detail ?? ""
         icon.image = NSImage(systemSymbolName: location.symbol, accessibilityDescription: nil)
         icon.contentTintColor = .secondaryLabelColor
         title.stringValue = location.name

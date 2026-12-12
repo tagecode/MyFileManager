@@ -4,6 +4,17 @@ struct SidebarLocation: Identifiable, Hashable {
     let id: URL
     let name: String
     let symbol: String
+    /// Trailing detail such as free space on a volume.
+    let detail: String?
+    let isBookmark: Bool
+
+    init(id: URL, name: String, symbol: String, detail: String? = nil, isBookmark: Bool = false) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.detail = detail
+        self.isBookmark = isBookmark
+    }
 
     static func match(_ url: URL) -> SidebarLocation? {
         all.first { $0.id.standardizedFileURL.path == url.standardizedFileURL.path }
@@ -35,7 +46,12 @@ struct SidebarLocation: Identifiable, Hashable {
 
     static var volumes: [SidebarLocation] {
         var result = [
-            SidebarLocation(id: URL(fileURLWithPath: "/"), name: String(localized: "Macintosh HD"), symbol: "internaldrive")
+            SidebarLocation(
+                id: URL(fileURLWithPath: "/"),
+                name: String(localized: "Macintosh HD"),
+                symbol: "internaldrive",
+                detail: capacityDetail(for: URL(fileURLWithPath: "/"))
+            )
         ]
         let icloud = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
@@ -51,8 +67,22 @@ struct SidebarLocation: Identifiable, Hashable {
             let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey])
             guard values?.volumeIsLocal == true else { continue }
             let name = (try? url.resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? url.lastPathComponent
-            result.append(SidebarLocation(id: url, name: name, symbol: "externaldrive"))
+            result.append(
+                SidebarLocation(
+                    id: url,
+                    name: name,
+                    symbol: "externaldrive",
+                    detail: capacityDetail(for: url)
+                )
+            )
         }
         return result
+    }
+
+    private static func capacityDetail(for url: URL) -> String? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey]
+        guard let values = try? url.resourceValues(forKeys: keys),
+              let bytes = values.volumeAvailableCapacityForImportantUsage else { return nil }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

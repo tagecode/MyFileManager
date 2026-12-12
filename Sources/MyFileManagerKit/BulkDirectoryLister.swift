@@ -87,6 +87,96 @@ public enum BulkDirectoryLister {
         return FileSort.sorted(result, by: .name)
     }
 
+    /// Names only: the first paint of a huge folder. No sizes, dates, or
+    /// package checks, so it returns in a fraction of the full listing's time.
+    public static func names(at directory: URL, includeHidden: Bool = false) throws -> [FileItem] {
+        let fd = directory.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        }
+        guard fd >= 0 else { throw Failure.openFailed(path: directory.path, code: errno) }
+        defer { close(fd) }
+
+        var list = attrlist()
+        list.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        list.commonattr = ATTR_CMN_RETURNED_ATTRS
+            | UInt32(bitPattern: ATTR_CMN_NAME)
+            | UInt32(bitPattern: ATTR_CMN_OBJTYPE)
+            | UInt32(bitPattern: ATTR_CMN_FLAGS)
+        list.fileattr = 0
+
+        var buffer = [UInt8](repeating: 0, count: bufferSize)
+        var result: [FileItem] = []
+        result.reserveCapacity(256)
+        let basePath = directory.path.hasSuffix("/") ? directory.path : directory.path + "/"
+
+        while true {
+            let count = buffer.withUnsafeMutableBytes { raw -> Int32 in
+                getattrlistbulk(fd, &list, raw.baseAddress, raw.count, 0)
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw Failure.readFailed(code: errno)
+            }
+            if count == 0 { break }
+
+            try buffer.withUnsafeBytes { raw in
+                var offset = 0
+                for _ in 0..<Int(count) {
+                    let entryLength = Int(raw.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+                    guard entryLength >= 4 + 20, offset + entryLength <= raw.count else {
+                        throw Failure.malformedBuffer
+                    }
+                    let end = offset + entryLength
+                    var cursor = offset + 4
+                    let returned = raw.loadUnaligned(fromByteOffset: cursor, as: UInt32.self)
+                    cursor += 20
+                    guard cursor <= end,
+                          returned & UInt32(bitPattern: ATTR_CMN_NAME) != 0,
+                          returned & UInt32(bitPattern: ATTR_CMN_OBJTYPE) != 0 else {
+                        throw Failure.malformedBuffer
+                    }
+                    let nameOffset = Int(raw.loadUnaligned(fromByteOffset: cursor, as: Int32.self))
+                    let nameLength = Int(raw.loadUnaligned(fromByteOffset: cursor + 4, as: UInt32.self))
+                    let nameStart = cursor + nameOffset
+                    guard nameLength >= 1, nameStart >= offset, nameStart + nameLength <= end else {
+                        throw Failure.malformedBuffer
+                    }
+                    let nameBytes = UnsafeRawBufferPointer(rebasing: raw[nameStart..<nameStart + nameLength])
+                    let name = String(decoding: nameBytes.dropLast(), as: UTF8.self)
+                    cursor += 8
+                    let objectType = raw.loadUnaligned(fromByteOffset: cursor, as: UInt32.self)
+                    cursor += 4
+                    var flags: UInt32 = 0
+                    if returned & UInt32(bitPattern: ATTR_CMN_FLAGS) != 0 {
+                        flags = raw.loadUnaligned(fromByteOffset: cursor, as: UInt32.self)
+                    }
+                    let isHidden = name.hasPrefix(".") || flags & UInt32(UF_HIDDEN) != 0
+                    if isHidden, !includeHidden { offset += entryLength; continue }
+                    let isDirectory = objectType == VDIR.rawValue
+                    let url = URL(fileURLWithPath: basePath + name, isDirectory: isDirectory)
+                    result.append(
+                        FileItem(
+                            id: url,
+                            name: name,
+                            isDirectory: isDirectory,
+                            isPackage: false,
+                            isSymbolicLink: objectType == VLNK.rawValue,
+                            isHidden: isHidden,
+                            size: nil,
+                            modified: nil,
+                            createdAt: nil,
+                            isUbiquitous: false,
+                            cloudStatus: .unknown
+                        )
+                    )
+                    offset += entryLength
+                }
+            }
+        }
+        return result
+    }
+
     private static func isPackageDirectory(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) ?? false
     }

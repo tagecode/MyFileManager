@@ -15,6 +15,8 @@ final class AppModel {
     var errorMessage: String?
     var showInspector = true
     var sidebarSelection: URL?
+    var bookmarks: [SidebarLocation] = BookmarkStore.load()
+    var volumes: [SidebarLocation] = SidebarLocation.volumes
     private(set) var history: [URL]
     private(set) var historyIndex: Int
 
@@ -92,6 +94,59 @@ final class AppModel {
         let tab = BrowserTab(url: start)
         tabs = [tab]
         activeTabID = tab.id
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshVolumes() }
+            }
+        }
+    }
+
+    func refreshVolumes() {
+        volumes = SidebarLocation.volumes
+    }
+
+    var canAddCurrentFolderToSidebar: Bool {
+        let path = currentURL.standardizedFileURL.path
+        guard !SidebarLocation.favorites.contains(where: { $0.id.standardizedFileURL.path == path }) else { return false }
+        return !bookmarks.contains { $0.id.standardizedFileURL.path == path }
+    }
+
+    func addBookmark(_ url: URL? = nil) {
+        let standardized = (url ?? currentURL).standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return }
+        let path = standardized.path
+        guard !SidebarLocation.favorites.contains(where: { $0.id.standardizedFileURL.path == path }),
+              !bookmarks.contains(where: { $0.id.standardizedFileURL.path == path }) else { return }
+        bookmarks.append(
+            SidebarLocation(
+                id: standardized,
+                name: standardized.lastPathComponent.isEmpty ? standardized.path : standardized.lastPathComponent,
+                symbol: "bookmark",
+                isBookmark: true
+            )
+        )
+        BookmarkStore.save(bookmarks)
+    }
+
+    func removeBookmark(_ url: URL) {
+        bookmarks.removeAll { $0.id.standardizedFileURL.path == url.standardizedFileURL.path }
+        BookmarkStore.save(bookmarks)
+    }
+
+    func addBookmarkToSidebar() {
+        addBookmark(currentURL)
+    }
+
+    var canRemoveCurrentFolderFromSidebar: Bool {
+        let path = currentURL.standardizedFileURL.path
+        return bookmarks.contains { $0.id.standardizedFileURL.path == path }
+    }
+
+    func removeCurrentFolderFromSidebar() {
+        removeBookmark(currentURL)
     }
 
     var currentFolderName: String {
@@ -291,39 +346,46 @@ final class AppModel {
         loadTask?.cancel()
         let url = currentURL
         let hidden = includeHidden
-        let key = sortKey
-        let ascending = sortAscending
+        let bulk = DirectoryLister.usesBulkReader(at: url)
+        let tabID = activeTabID
+        let benchmark = ProcessInfo.processInfo.environment["APP_LOAD_LOG"] != nil
         isLoading = true
 
-        let tabID = activeTabID
         loadTask = Task { [weak self] in
+            let clock = ContinuousClock()
+            let start = clock.now
+            var showedNames = false
             do {
+                if bulk {
+                    let names = try await Task.detached(priority: .userInitiated) {
+                        try DirectoryLister.names(at: url, includeHidden: hidden)
+                    }.value
+                    let firstPaint = names.count > 20_000 ? names : FileSort.sorted(names)
+                    guard let self, self.applyListing(firstPaint, tabID: tabID) else { return }
+                    showedNames = true
+                    self.isLoading = false
+                    self.startWatching()
+                    if benchmark {
+                        fputs("[load] names \(clock.now - start)\n", stderr)
+                    }
+                }
+
                 let listed = try await Task.detached(priority: .userInitiated) {
                     try DirectoryLister.items(at: url, includeHidden: hidden)
                 }.value
-                guard !Task.isCancelled, let self, self.activeTabID == tabID else { return }
-                // DirectoryLister already returns folders-first, name-ascending
-                // order; sorting again on a 100k folder costs another second.
-                let sorted = key == .name && ascending
-                    ? listed
-                    : FileSort.sorted(listed, by: key, ascending: ascending)
-                self.items = sorted
-                if let row = self.pendingScrollRow {
-                    self.pendingScrollRow = nil
-                    self.requestScroll(row)
-                }
-                if let pending = self.pendingSelection {
-                    self.pendingSelection = nil
-                    if self.items.contains(where: { $0.id == pending }) {
-                        self.selection = [pending]
-                    }
-                }
-                self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
+                guard let self, self.applyListing(listed, tabID: tabID) else { return }
                 self.isLoading = false
                 self.errorMessage = nil
-                self.startWatching()
+                if benchmark {
+                    fputs("[load] full \(clock.now - start)\n", stderr)
+                }
             } catch {
                 guard !Task.isCancelled, let self else { return }
+                if showedNames {
+                    // The fast pass is on screen; keep it instead of replacing
+                    // a usable list with an error for a metadata failure.
+                    return
+                }
                 self.items = []
                 self.isLoading = false
                 self.errorMessage = error.localizedDescription
@@ -331,6 +393,29 @@ final class AppModel {
                 self.watcher = nil
             }
         }
+    }
+
+    private func applyListing(_ listed: [FileItem], tabID: UUID) -> Bool {
+        guard !Task.isCancelled, activeTabID == tabID else { return false }
+        // Both readers already return folders-first, name-ascending order;
+        // sorting 100k names again costs more than the listing itself.
+        if sortKey == .name, sortAscending {
+            items = listed
+        } else {
+            items = FileSort.sorted(listed, by: sortKey, ascending: sortAscending)
+        }
+        if let row = pendingScrollRow {
+            pendingScrollRow = nil
+            requestScroll(row)
+        }
+        if let pending = pendingSelection {
+            pendingSelection = nil
+            if items.contains(where: { $0.id == pending }) {
+                selection = [pending]
+            }
+        }
+        selection = selection.intersection(Set(visibleItems.map(\.id)))
+        return true
     }
 
     func focusPathBar() {

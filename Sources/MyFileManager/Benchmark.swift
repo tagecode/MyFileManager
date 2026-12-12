@@ -121,6 +121,10 @@ private extension Benchmark {
         var samples: [Duration] = []
         do {
             for _ in 0..<3 {
+                let namesDuration = try clock.measure {
+                    _ = try DirectoryLister.names(at: directory)
+                }
+                print("[dir] names=\(namesDuration)")
                 let duration = try clock.measure {
                     items = try DirectoryLister.items(at: directory)
                 }
