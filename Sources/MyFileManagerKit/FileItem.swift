@@ -100,6 +100,17 @@ public enum FileSortKey: String, CaseIterable, Sendable {
 
 public enum FileSort {
     /// Folders first by default, then the requested key, then a stable name tie-break.
+    /// First paint does not have sizes or dates yet; sorting by localized
+    /// names directly avoids paying for the full comparator on 100k rows.
+    public static func sortedForFirstPaint(_ items: [FileItem]) -> [FileItem] {
+        items.sorted { lhs, rhs in
+            if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+            let result = lhs.name.localizedStandardCompare(rhs.name)
+            if result == .orderedSame { return lhs.name < rhs.name }
+            return result == .orderedAscending
+        }
+    }
+
     public static func sorted(
         _ items: [FileItem],
         by key: FileSortKey = .name,

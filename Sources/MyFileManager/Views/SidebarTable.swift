@@ -12,6 +12,7 @@ struct SidebarTable: NSViewRepresentable {
     let bookmarks: [SidebarLocation]
     let onDrop: ([URL], URL, Bool) -> Void
     let onRemoveBookmark: (URL) -> Void
+    let onMoveBookmark: (URL, Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -27,8 +28,8 @@ struct SidebarTable: NSViewRepresentable {
         table.focusRingType = .none
         table.delegate = context.coordinator
         table.dataSource = context.coordinator
-        table.registerForDraggedTypes([.fileURL])
-        table.setDraggingSourceOperationMask([], forLocal: true)
+        table.registerForDraggedTypes([.fileURL, Self.bookmarkType])
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.setDraggingSourceOperationMask([], forLocal: false)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
@@ -46,6 +47,8 @@ struct SidebarTable: NSViewRepresentable {
         context.coordinator.rebuildRows()
         return scroll
     }
+
+    static let bookmarkType = NSPasteboard.PasteboardType("com.tagecode.MyFileManager.bookmark")
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
@@ -172,7 +175,20 @@ struct SidebarTable: NSViewRepresentable {
             parent.selection = location.id
         }
 
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+            guard rows.indices.contains(row), case let .location(location) = rows[row], location.isBookmark else { return nil }
+            let item = NSPasteboardItem()
+            item.setString(String(row), forType: SidebarTable.bookmarkType)
+            return item
+        }
+
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+            if let source = info.draggingPasteboard.string(forType: SidebarTable.bookmarkType), Int(source) != nil {
+                guard let first = bookmarkRows.first, let last = bookmarkRows.last,
+                      row >= first, row <= last + 1 else { return [] }
+                tableView.setDropRow(row, dropOperation: .above)
+                return .move
+            }
             guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
             else { return [] }
             let target = targetRow(row: row, dropOperation: dropOperation)
@@ -183,6 +199,14 @@ struct SidebarTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+            if let sourceString = info.draggingPasteboard.string(forType: SidebarTable.bookmarkType),
+               let sourceRow = Int(sourceString),
+               rows.indices.contains(sourceRow), case let .location(source) = rows[sourceRow], source.isBookmark {
+                var targetIndex = bookmarkRows.filter { $0 < row }.count
+                if sourceRow < row { targetIndex -= 1 }
+                parent.onMoveBookmark(source.id, max(0, targetIndex))
+                return true
+            }
             let targetRow = dropTargetRow ?? targetRow(row: row, dropOperation: dropOperation)
             guard let targetRow, rows.indices.contains(targetRow),
                   case let .location(location) = rows[targetRow]
@@ -197,6 +221,10 @@ struct SidebarTable: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
             dropTargetRow = nil
+        }
+
+        private var bookmarkRows: [Int] {
+            rows.indices.filter { if case let .location(location) = rows[$0] { return location.isBookmark } else { return false } }
         }
 
         private func targetRow(row: Int, dropOperation: NSTableView.DropOperation) -> Int? {
@@ -215,6 +243,12 @@ struct SidebarTable: NSViewRepresentable {
 }
 
 private final class SidebarCell: NSTableCellView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        if hit is NSTextField || hit is NSImageView { return self }
+        return hit
+    }
+
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")

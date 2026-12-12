@@ -228,6 +228,14 @@ final class AppModel {
         renameBookmark(bookmark.id, to: field.stringValue)
     }
 
+    func moveBookmark(_ url: URL, to index: Int) {
+        guard let source = bookmarks.firstIndex(where: { $0.id.standardizedFileURL.path == url.standardizedFileURL.path }) else { return }
+        let bookmark = bookmarks.remove(at: source)
+        let target = min(max(index, 0), bookmarks.count)
+        bookmarks.insert(bookmark, at: target)
+        BookmarkStore.save(bookmarks)
+    }
+
     func moveCurrentBookmark(by offset: Int) {
         guard let index = currentBookmarkIndex else { return }
         moveBookmark(bookmarks[index].id, by: offset)
@@ -441,7 +449,7 @@ final class AppModel {
                     let names = try await Task.detached(priority: .userInitiated) {
                         try DirectoryLister.names(at: url, includeHidden: hidden)
                     }.value
-                    let firstPaint = names.count > 20_000 ? names : FileSort.sorted(names)
+                    let firstPaint = FileSort.sortedForFirstPaint(names)
                     guard let self, self.applyListing(firstPaint, tabID: tabID) else { return }
                     showedNames = true
                     self.isLoading = false

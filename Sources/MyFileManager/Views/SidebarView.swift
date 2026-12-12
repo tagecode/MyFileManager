@@ -12,7 +12,8 @@ struct SidebarView: View {
             onDrop: { urls, target, move in
                 model.importItems(urls, into: target, move: move)
             },
-            onRemoveBookmark: { model.removeBookmark($0) }
+            onRemoveBookmark: { model.removeBookmark($0) },
+            onMoveBookmark: { model.moveBookmark($0, to: $1) }
         )
     }
 }
