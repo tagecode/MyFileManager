@@ -91,6 +91,13 @@ struct ContentView: View {
                 .help("Refresh")
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let progress = model.mutation {
+                MutationBar(progress: progress) {
+                    model.cancelMutation()
+                }
+            }
+        }
         .task { model.reload() }
         .onChange(of: model.sidebarSelection) { _, newValue in
             guard let url = newValue, url.standardizedFileURL != model.currentURL else { return }
@@ -107,5 +114,29 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+    }
+}
+
+private struct MutationBar: View {
+    let progress: MutationProgress
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView(
+                value: Double(progress.completed),
+                total: Double(max(progress.total, 1))
+            )
+            .frame(width: 160)
+            Text(verbatim: "\(progress.title) \(progress.completed) / \(progress.total)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Cancel", action: cancel)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }

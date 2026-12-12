@@ -42,6 +42,15 @@ final class AppModel {
 
     private(set) var focusSearchToken = 0
 
+    /// Incremented by the File menu; the table starts inline editing when it
+    /// changes, so the menu and the Return key share one code path.
+    var renameRequestToken = 0
+
+    var mutation: MutationProgress?
+    @ObservationIgnored var mutationTask: Task<Void, Never>?
+    @ObservationIgnored var mutationCancellation: MutationCancellation?
+    @ObservationIgnored var pendingSelection: URL?
+
     var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -54,7 +63,9 @@ final class AppModel {
     private var loadTask: Task<Void, Never>?
 
     init() {
-        let start = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let start = ProcessInfo.processInfo.environment["APP_START_PATH"]
+            .map { URL(fileURLWithPath: $0).standardizedFileURL } ?? home
         currentURL = start
         history = [start]
         historyIndex = 0
@@ -89,6 +100,12 @@ final class AppModel {
                     ? listed
                     : FileSort.sorted(listed, by: key, ascending: ascending)
                 self.items = sorted
+                if let pending = self.pendingSelection {
+                    self.pendingSelection = nil
+                    if self.items.contains(where: { $0.id == pending }) {
+                        self.selection = [pending]
+                    }
+                }
                 self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
                 self.isLoading = false
                 self.errorMessage = nil

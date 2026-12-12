@@ -9,7 +9,10 @@ struct FileListPane: View {
             FileTableView(
                 items: shown,
                 selection: $model.selection,
-                onOpen: { item in model.open(item) }
+                renameToken: model.renameRequestToken,
+                onOpen: { item in model.open(item) },
+                onRename: { item, name in model.rename(item, to: name) },
+                onRenameUnavailable: { model.showBatchRenameNotice() }
             )
             .opacity(model.isLoading && shown.isEmpty ? 0 : 1)
 

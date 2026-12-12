@@ -9,7 +9,10 @@ import SwiftUI
 struct FileTableView: NSViewRepresentable {
     let items: [FileItem]
     @Binding var selection: Set<URL>
+    let renameToken: Int
     let onOpen: (FileItem) -> Void
+    let onRename: (FileItem, String) -> Void
+    let onRenameUnavailable: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -27,7 +30,10 @@ struct FileTableView: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.doubleClickRow)
-        table.onReturn = { [weak table, weak coordinator = context.coordinator] in
+        table.onRename = { [weak coordinator = context.coordinator] in
+            coordinator?.beginRename()
+        }
+        table.onOpenSelected = { [weak table, weak coordinator = context.coordinator] in
             guard let table, let coordinator else { return }
             coordinator.openSelection(in: table)
         }
@@ -38,6 +44,7 @@ struct FileTableView: NSViewRepresentable {
         addColumn(to: table, id: "name", title: String(localized: "Name"), width: 380, minWidth: 220, alignment: .left)
         addColumn(to: table, id: "size", title: String(localized: "Size"), width: 90, minWidth: 70, alignment: .right)
         addColumn(to: table, id: "modified", title: String(localized: "Date Modified"), width: 150, minWidth: 120, alignment: .left)
+        table.tableColumns.first?.isEditable = true
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -58,6 +65,10 @@ struct FileTableView: NSViewRepresentable {
             table.reloadData()
         }
         coordinator.applySelection(selection)
+        if coordinator.lastRenameToken != renameToken {
+            coordinator.lastRenameToken = renameToken
+            coordinator.beginRename()
+        }
     }
 
     private func addColumn(
@@ -78,11 +89,13 @@ struct FileTableView: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
         var parent: FileTableView
         var items: [FileItem] = []
         weak var tableView: FileTable?
+        var lastRenameToken = 0
         private var isApplyingSelection = false
+        private var renamingRow: Int?
         let quickLook = QuickLookController()
 
         init(_ parent: FileTableView) {
@@ -100,6 +113,7 @@ struct FileTableView: NSViewRepresentable {
                 cell.imageView?.image = NSWorkspace.shared.icon(forFile: item.url.path)
                 cell.textField?.stringValue = item.name
                 cell.textField?.textColor = item.isHidden ? .secondaryLabelColor : .labelColor
+                cell.textField?.isEditable = renamingRow == row
                 return cell
             case "size":
                 let cell = textCell(in: tableView, identifier: identifier, alignment: .right)
@@ -162,6 +176,12 @@ struct FileTableView: NSViewRepresentable {
             text.translatesAutoresizingMaskIntoConstraints = false
             text.lineBreakMode = .byTruncatingMiddle
             text.font = .systemFont(ofSize: NSFont.systemFontSize)
+            text.isEditable = false
+            text.isSelectable = false
+            text.drawsBackground = false
+            text.isBordered = false
+            text.focusRingType = .default
+            text.delegate = self
             cell.addSubview(image)
             cell.addSubview(text)
             cell.imageView = image
@@ -209,6 +229,82 @@ struct FileTableView: NSViewRepresentable {
             quickLook.toggle()
         }
 
+        // MARK: - Inline rename
+
+        func beginRename() {
+            guard let table = tableView else { return }
+            let rows = table.selectedRowIndexes
+            guard rows.count == 1, let row = rows.first, row < items.count else {
+                if rows.count > 1 { parent.onRenameUnavailable() }
+                return
+            }
+            renamingRow = row
+            table.window?.makeFirstResponder(table)
+            guard
+                let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView,
+                let field = cell.textField
+            else { return }
+            field.isEditable = true
+            table.editColumn(0, row: row, with: nil, select: true)
+
+
+            let name = items[row].name
+            let base = items[row].isDirectory ? name : (name as NSString).deletingPathExtension
+            let selectLength = base.isEmpty ? (name as NSString).length : (base as NSString).length
+            DispatchQueue.main.async { [weak field] in
+                guard let editor = field?.currentEditor() as? NSTextView else { return }
+                editor.selectedRange = NSRange(location: 0, length: selectLength)
+            }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                tableView?.window?.makeFirstResponder(tableView)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                if let row = renamingRow, row < items.count, let table = tableView {
+                    renamingRow = nil
+                    (control as? NSTextField)?.isEditable = false
+                    control.stringValue = items[row].name
+                    table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+                    table.window?.makeFirstResponder(table)
+                }
+                return true
+            }
+            return false
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            guard
+                let table = tableView,
+                let field = obj.object as? NSTextField,
+                let row = renamingRow
+            else { return }
+            renamingRow = nil
+            field.isEditable = false
+
+            let movement = (obj.userInfo?["NSTextMovement"] as? Int)
+                .flatMap(NSTextMovement.init(rawValue:))
+            guard row < items.count else { return }
+            let item = items[row]
+
+            if movement == .cancel {
+                field.stringValue = item.name
+                table.reloadData(
+                    forRowIndexes: IndexSet(integer: row),
+                    columnIndexes: IndexSet(integer: 0)
+                )
+                return
+            }
+
+            let newName = field.stringValue
+            guard newName != item.name else { return }
+            // Show the existing name until the rename finishes or fails.
+            field.stringValue = item.name
+            parent.onRename(item, newName)
+        }
+
         private func selectedURLs(in table: NSTableView?) -> [URL] {
             guard let table else { return [] }
             return table.selectedRowIndexes.compactMap { index in
@@ -226,13 +322,18 @@ struct FileTableView: NSViewRepresentable {
 }
 
 final class FileTable: NSTableView {
-    var onReturn: (() -> Void)?
+    var onRename: (() -> Void)?
+    var onOpenSelected: (() -> Void)?
     var onSpace: (() -> Void)?
     var quickLook: QuickLookController?
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 { // Return and keypad Enter
-            onReturn?()
+            onRename?()
+            return
+        }
+        if event.keyCode == 125, event.modifierFlags.contains(.command) { // ⌘↓ opens
+            onOpenSelected?()
             return
         }
         if event.keyCode == 49 { // Space: Quick Look, matching Finder

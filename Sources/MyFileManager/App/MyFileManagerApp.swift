@@ -36,6 +36,24 @@ struct MyFileManagerApp: App {
                 model.reload()
             }
             .keyboardShortcut("r")
+
+            Divider()
+            Button("Rename") {
+                model.requestRename()
+            }
+            .disabled(model.selection.count != 1 || model.mutation != nil)
+
+            Button("Move to Trash") {
+                model.moveSelectionToTrash()
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(model.selection.isEmpty || model.mutation != nil)
+
+            Button("Delete Immediately…") {
+                model.deleteSelectionImmediately()
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option])
+            .disabled(model.selection.isEmpty || model.mutation != nil)
         }
 
         CommandGroup(after: .pasteboard) {
