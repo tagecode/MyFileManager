@@ -26,6 +26,7 @@ enum Appearance: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
+    @AppStorage("lastTabAction") private var lastTabActionRaw = LastTabAction.newTab.rawValue
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
@@ -45,6 +46,11 @@ struct SettingsView: View {
             }
 
             Section("Browsing") {
+                Picker("When closing the last tab", selection: $lastTabActionRaw) {
+                    ForEach(LastTabAction.allCases) { action in
+                        Text(action.title).tag(action.rawValue)
+                    }
+                }
                 Text("Switch hidden files, sorting, and the inspector from the toolbar.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

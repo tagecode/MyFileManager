@@ -134,13 +134,22 @@ final class AppModel {
 
     func closeTab(id: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        guard tabs.count > 1 else {
-            NSApp.keyWindow?.performClose(nil)
+        if tabs.count == 1 {
+            switch LastTabAction.current {
+            case .closeWindow:
+                NSApp.keyWindow?.performClose(nil)
+            case .newTab:
+                let tab = BrowserTab(url: currentURL)
+                tabs = [tab]
+                activeTabID = tab.id
+                restore(tab, reload: true)
+            }
             return
         }
         let wasActive = id == activeTabID
         if wasActive { persistActiveTab() }
-        tabs.remove(at: index)
+        let closed = tabs.remove(at: index)
+        registerCloseUndo([(index, closed)])
         guard wasActive else { return }
         let next = min(index, tabs.count - 1)
         activeTabID = tabs[next].id
@@ -148,11 +157,13 @@ final class AppModel {
     }
 
     func closeOtherTabs(keeping id: UUID) {
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        guard let tab = tabs.first(where: { $0.id == id }), tabs.count > 1 else { return }
         if id != activeTabID { activate(tab) }
         persistActiveTab()
+        let removed = tabs.enumerated().filter { $0.element.id != id }.map { ($0.offset, $0.element) }
         tabs = [tab]
         activeTabID = tab.id
+        registerCloseUndo(removed)
     }
 
     func closeTabsToRight(of id: UUID) {
@@ -161,7 +172,22 @@ final class AppModel {
             activeTabID = id
             restore(tabs[index], reload: true)
         }
+        let removed = tabs.dropFirst(index + 1).enumerated().map { (index + 1 + $0.offset, $0.element) }
         tabs.removeSubrange((index + 1)...)
+        registerCloseUndo(removed)
+    }
+
+    /// ⌘Z after closing one or more tabs. Tabs go back at their old positions
+    /// and the last one becomes active, matching Finder.
+    private func registerCloseUndo(_ removed: [(Int, BrowserTab)]) {
+        guard !removed.isEmpty, let manager = undoManager else { return }
+        manager.registerUndo(withTarget: self) { model in
+            for (index, tab) in removed.sorted(by: { $0.0 < $1.0 }) {
+                model.tabs.insert(tab, at: min(index, model.tabs.count))
+            }
+            if let last = removed.last?.1 { model.activate(last) }
+        }
+        manager.setActionName(String(localized: "Close Tab"))
     }
 
     func moveTab(id: UUID, to target: UUID) {
