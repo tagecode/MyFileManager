@@ -79,6 +79,15 @@ APP_BENCHMARK=1 APP_BULK_BENCHMARK_PATH=/path/to/folder "$HOME/Applications/MyFi
 | 首屏 60 个单元格创建 | 12 ms |
 | 模拟滚动 300 步 | 0.28 s |
 
+真实 10 万项目的两阶段加载（APFS，release）：
+
+| 阶段 | 耗时 |
+|---|---|
+| 只读名称，首屏可滚动 | 0.72 s |
+| 后台补全元数据并排序 | 7.5 s |
+| 1 万项首屏 | 0.37 s |
+| 1 万项完整加载 | 0.84 s |
+
 真实目录读取（20k 个文件，同一台机器，release）：
 
 | 读取方式 | 耗时 |
