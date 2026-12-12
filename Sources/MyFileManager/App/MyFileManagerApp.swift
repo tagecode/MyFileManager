@@ -169,6 +169,18 @@ struct MyFileManagerApp: App {
 
             Divider()
 
+            Button("Go to Folder…") {
+                model.focusPathBar()
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+
+            Button("Copy Current Path") {
+                model.copyCurrentPath()
+            }
+            .keyboardShortcut("c", modifiers: [.command, .option])
+
+            Divider()
+
             Button("Home") {
                 model.go(to: FileManager.default.homeDirectoryForCurrentUser)
             }

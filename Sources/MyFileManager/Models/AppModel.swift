@@ -51,6 +51,9 @@ final class AppModel {
     /// changes, so the menu and the Return key share one code path.
     var renameRequestToken = 0
 
+    /// Bumped by Go > Go to Folder… (⌘⇧G); the path bar begins editing.
+    private(set) var pathBarFocusToken = 0
+
     /// Bumped whenever the pasteboard changes so Paste/Move menu items
     /// revalidate when files are copied in another app.
     var pasteboardRevision = 0
@@ -328,6 +331,45 @@ final class AppModel {
                 self.watcher = nil
             }
         }
+    }
+
+    func focusPathBar() {
+        pathBarFocusToken += 1
+    }
+
+    func completePath(_ input: String) -> [String] {
+        PathCompletion.suggestions(for: input)
+    }
+
+    /// Returns false and leaves the current folder untouched when the input is
+    /// not an existing folder. The view keeps its editor open for a retry.
+    @discardableResult
+    func navigate(toPath input: String) -> Bool {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded).standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            errorMessage = String(localized: "“\(trimmed)” isn’t a folder.")
+            return false
+        }
+        go(to: url)
+        return true
+    }
+
+    func copyCurrentPath() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(currentURL.path, forType: .string)
+    }
+
+    func openInNewTab(_ url: URL) {
+        persistActiveTab()
+        let tab = BrowserTab(url: url.standardizedFileURL)
+        tabs.insert(tab, at: activeTabIndex + 1)
+        activate(tab)
     }
 
     func go(to url: URL) {

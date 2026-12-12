@@ -85,14 +85,16 @@ struct FileTableView: NSViewRepresentable {
             let shrank = items.count < coordinator.items.count
             coordinator.items = items
             table.reloadData()
-            if shrank, let scroll = table.enclosingScrollView {
-                scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
-                scroll.reflectScrolledClipView(scroll.contentView)
+            if shrank {
+                // Do not scroll here: NSScrollView accounts for the header a
+                // second time and hides the only remaining row.
                 coordinator.anchorRow = 0
             }
             // A directory refresh keeps the row the person was looking at; a
             // folder change or tab switch has already moved the anchor.
-            coordinator.scroll(to: coordinator.anchorRow)
+            if coordinator.anchorRow > 0 {
+                coordinator.scroll(to: coordinator.anchorRow)
+            }
         }
         coordinator.applySelection(selection)
         if coordinator.lastRenameToken != renameToken {
@@ -147,6 +149,10 @@ struct FileTableView: NSViewRepresentable {
 
         func scroll(to row: Int) {
             anchorRow = max(row, 0)
+            // Row 0 is the natural top of a fresh list. Calling scroll(to:)
+            // there makes NSScrollView account for the header twice and hides
+            // the first row, so leave the clip alone.
+            guard row > 0 else { return }
             isProgrammaticScroll = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -156,7 +162,7 @@ struct FileTableView: NSViewRepresentable {
                 }
                 let target = min(self.anchorRow, table.numberOfRows - 1)
                 if let scroll = table.enclosingScrollView {
-                    let y = max(0, table.rect(ofRow: target).minY - 2)
+                    let y = target == 0 ? 0 : max(0, table.rect(ofRow: target).minY - 2)
                     scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.origin.x, y: y))
                     scroll.reflectScrolledClipView(scroll.contentView)
                 }

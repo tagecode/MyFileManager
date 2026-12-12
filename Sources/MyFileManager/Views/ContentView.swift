@@ -12,6 +12,11 @@ struct ContentView: View {
         } content: {
             VStack(spacing: 0) {
                 TabBarView(model: model)
+                PathBarView(model: model)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 30)
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
                 FileListPane(model: model)
             }
             .navigationSplitViewColumnWidth(min: 460, ideal: 680)
