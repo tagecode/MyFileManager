@@ -27,6 +27,18 @@ struct MyFileManagerApp: App {
     @CommandsBuilder
     private var appCommands: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("New Tab") {
+                model.newTab()
+            }
+            .keyboardShortcut("t")
+
+            Button("Close Tab") {
+                model.closeTab(id: model.activeTabID)
+            }
+            .keyboardShortcut("w")
+
+            Divider()
+
             Button("Open…") {
                 model.chooseFolderOrFile()
             }
@@ -103,6 +115,30 @@ struct MyFileManagerApp: App {
                 model.focusSearch()
             }
             .keyboardShortcut("f")
+        }
+
+        CommandGroup(after: .windowList) {
+            Divider()
+            Button("Next Tab") {
+                model.nextTab(forward: true)
+            }
+            .keyboardShortcut(.tab, modifiers: .control)
+            .disabled(model.tabs.count < 2)
+
+            Button("Previous Tab") {
+                model.nextTab(forward: false)
+            }
+            .keyboardShortcut(.tab, modifiers: [.control, .shift])
+            .disabled(model.tabs.count < 2)
+
+            Divider()
+            ForEach(1...9, id: \.self) { number in
+                Button(String(localized: "Tab \(number)")) {
+                    model.selectTab(index: number - 1)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(number)")))
+                .disabled(number > model.tabs.count)
+            }
         }
 
         CommandMenu("Go") {

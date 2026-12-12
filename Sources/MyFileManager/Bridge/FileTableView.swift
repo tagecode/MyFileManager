@@ -10,6 +10,9 @@ struct FileTableView: NSViewRepresentable {
     let items: [FileItem]
     @Binding var selection: Set<URL>
     let renameToken: Int
+    let scrollRequestRow: Int
+    let scrollRequestToken: Int
+    let onScroll: (Int) -> Void
     let onOpen: (FileItem) -> Void
     let onRename: (FileItem, String) -> Void
     let onRenameUnavailable: () -> Void
@@ -55,7 +58,17 @@ struct FileTableView: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
+        scroll.contentView.postsBoundsChangedNotifications = true
         context.coordinator.tableView = table
+        context.coordinator.scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scroll.contentView,
+            queue: .main
+        ) { [weak coordinator = context.coordinator] _ in
+            MainActor.assumeIsolated {
+                coordinator?.reportScroll()
+            }
+        }
         table.quickLook = context.coordinator.quickLook
         return scroll
     }
@@ -64,15 +77,35 @@ struct FileTableView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         guard let table = coordinator.tableView else { return }
+        if coordinator.lastScrollToken != scrollRequestToken {
+            coordinator.lastScrollToken = scrollRequestToken
+            coordinator.scroll(to: scrollRequestRow)
+        }
         if coordinator.items != items {
+            let shrank = items.count < coordinator.items.count
             coordinator.items = items
             table.reloadData()
+            if shrank, let scroll = table.enclosingScrollView {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                coordinator.anchorRow = 0
+            }
+            // A directory refresh keeps the row the person was looking at; a
+            // folder change or tab switch has already moved the anchor.
+            coordinator.scroll(to: coordinator.anchorRow)
         }
         coordinator.applySelection(selection)
         if coordinator.lastRenameToken != renameToken {
             coordinator.lastRenameToken = renameToken
             coordinator.beginRename()
         }
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        if let observer = coordinator.scrollObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        coordinator.scrollObserver = nil
     }
 
     private func addColumn(
@@ -98,12 +131,54 @@ struct FileTableView: NSViewRepresentable {
         var items: [FileItem] = []
         weak var tableView: FileTable?
         var lastRenameToken = 0
+        var lastScrollToken = -1
+        var anchorRow = 0
+        var scrollObserver: NSObjectProtocol?
+        private var lastReportedRow = -1
         private var isApplyingSelection = false
         private var renamingRow: Int?
         let quickLook = QuickLookController()
 
         init(_ parent: FileTableView) {
             self.parent = parent
+        }
+
+        private var isProgrammaticScroll = false
+
+        func scroll(to row: Int) {
+            anchorRow = max(row, 0)
+            isProgrammaticScroll = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard let table = self.tableView, table.numberOfRows > 0 else {
+                    self.isProgrammaticScroll = false
+                    return
+                }
+                let target = min(self.anchorRow, table.numberOfRows - 1)
+                if let scroll = table.enclosingScrollView {
+                    let y = max(0, table.rect(ofRow: target).minY - 2)
+                    scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.origin.x, y: y))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+                self.lastReportedRow = target
+                self.isProgrammaticScroll = false
+            }
+        }
+
+        func currentTopRow() -> Int {
+            guard let table = tableView else { return 0 }
+            let bounds = table.enclosingScrollView?.contentView.bounds ?? table.visibleRect
+            let rows = table.rows(in: bounds)
+            return rows.location == NSNotFound ? 0 : max(0, rows.location)
+        }
+
+        func reportScroll() {
+            guard !isProgrammaticScroll else { return }
+            let row = currentTopRow()
+            anchorRow = row
+            guard row != lastReportedRow else { return }
+            lastReportedRow = row
+            parent.onScroll(row)
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int { items.count }

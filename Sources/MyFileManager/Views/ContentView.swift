@@ -10,8 +10,11 @@ struct ContentView: View {
             SidebarView(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
         } content: {
-            FileListPane(model: model)
-                .navigationSplitViewColumnWidth(min: 460, ideal: 680)
+            VStack(spacing: 0) {
+                TabBarView(model: model)
+                FileListPane(model: model)
+            }
+            .navigationSplitViewColumnWidth(min: 460, ideal: 680)
         } detail: {
             if model.showInspector {
                 InspectorView(model: model)

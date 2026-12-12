@@ -7,6 +7,8 @@ import Observation
 @Observable
 final class AppModel {
     var currentURL: URL
+    private(set) var tabs: [BrowserTab]
+    private(set) var activeTabID: UUID
     var items: [FileItem] = []
     var selection: Set<URL> = []
     var isLoading = false
@@ -37,6 +39,9 @@ final class AppModel {
         didSet {
             guard searchText != oldValue else { return }
             selection = selection.intersection(Set(visibleItems.map(\.id)))
+            currentScrollRow = 0
+            pendingScrollRow = 0
+            requestScroll(0)
         }
     }
 
@@ -66,6 +71,13 @@ final class AppModel {
     private var watcher: DirectoryWatcher?
     private var loadTask: Task<Void, Never>?
 
+    /// The table reports its first visible row; it is saved into the active
+    /// tab on a switch and replayed after the new tab's list is laid out.
+    @ObservationIgnored var currentScrollRow = 0
+    private(set) var scrollRequestToken = 0
+    private(set) var scrollRequestRow = 0
+    @ObservationIgnored private var pendingScrollRow: Int?
+
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
         let start = ProcessInfo.processInfo.environment["APP_START_PATH"]
@@ -74,6 +86,9 @@ final class AppModel {
         history = [start]
         historyIndex = 0
         sidebarSelection = SidebarLocation.match(start)?.id
+        let tab = BrowserTab(url: start)
+        tabs = [tab]
+        activeTabID = tab.id
     }
 
     var currentFolderName: String {
@@ -84,6 +99,126 @@ final class AppModel {
     var canGoForward: Bool { historyIndex < history.count - 1 }
     var selectedItems: [FileItem] { items.filter { selection.contains($0.id) } }
 
+    var activeTabIndex: Int {
+        tabs.firstIndex { $0.id == activeTabID } ?? 0
+    }
+
+    func tabTitle(for tab: BrowserTab) -> String {
+        let url = tab.id == activeTabID ? currentURL : tab.url
+        return url.path == "/" ? String(localized: "Macintosh HD") : url.lastPathComponent
+    }
+
+    func newTab() {
+        persistActiveTab()
+        let tab = BrowserTab(url: currentURL)
+        tabs.insert(tab, at: activeTabIndex + 1)
+        activate(tab)
+    }
+
+    func selectTab(index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        activate(tabs[index])
+    }
+
+    func selectTab(id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        activate(tab)
+    }
+
+    func nextTab(forward: Bool) {
+        guard tabs.count > 1 else { return }
+        let offset = forward ? 1 : -1
+        let index = (activeTabIndex + offset + tabs.count) % tabs.count
+        activate(tabs[index])
+    }
+
+    func closeTab(id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard tabs.count > 1 else {
+            NSApp.keyWindow?.performClose(nil)
+            return
+        }
+        let wasActive = id == activeTabID
+        if wasActive { persistActiveTab() }
+        tabs.remove(at: index)
+        guard wasActive else { return }
+        let next = min(index, tabs.count - 1)
+        activeTabID = tabs[next].id
+        restore(tabs[next], reload: true)
+    }
+
+    func closeOtherTabs(keeping id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        if id != activeTabID { activate(tab) }
+        persistActiveTab()
+        tabs = [tab]
+        activeTabID = tab.id
+    }
+
+    func closeTabsToRight(of id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }), index + 1 < tabs.count else { return }
+        if activeTabIndex > index {
+            activeTabID = id
+            restore(tabs[index], reload: true)
+        }
+        tabs.removeSubrange((index + 1)...)
+    }
+
+    func moveTab(id: UUID, to target: UUID) {
+        guard id != target,
+              let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target })
+        else { return }
+        persistActiveTab()
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: min(to, tabs.count))
+    }
+
+    func markScroll(_ row: Int) {
+        currentScrollRow = row
+    }
+
+    private func persistActiveTab() {
+        guard let index = tabs.firstIndex(where: { $0.id == activeTabID }) else { return }
+        var tab = tabs[index]
+        tab.url = currentURL
+        tab.history = history
+        tab.historyIndex = historyIndex
+        tab.selection = selection
+        tab.searchText = searchText
+        tab.items = items
+        tab.scrollRow = currentScrollRow
+        tabs[index] = tab
+    }
+
+    private func activate(_ tab: BrowserTab) {
+        guard tab.id != activeTabID else { return }
+        persistActiveTab()
+        activeTabID = tab.id
+        restore(tab, reload: true)
+    }
+
+    private func restore(_ tab: BrowserTab, reload shouldReload: Bool) {
+        currentURL = tab.url
+        history = tab.history
+        historyIndex = tab.historyIndex
+        selection = tab.selection
+        searchText = tab.searchText
+        items = tab.items
+        sidebarSelection = SidebarLocation.match(tab.url)?.id
+        errorMessage = nil
+        isLoading = false
+        currentScrollRow = tab.scrollRow
+        pendingScrollRow = tab.scrollRow
+        startWatching()
+        if shouldReload { reload() }
+    }
+
+    private func requestScroll(_ row: Int) {
+        scrollRequestRow = row
+        scrollRequestToken += 1
+    }
+
     func reload() {
         loadTask?.cancel()
         let url = currentURL
@@ -92,18 +227,23 @@ final class AppModel {
         let ascending = sortAscending
         isLoading = true
 
+        let tabID = activeTabID
         loadTask = Task { [weak self] in
             do {
                 let listed = try await Task.detached(priority: .userInitiated) {
                     try DirectoryLister.items(at: url, includeHidden: hidden)
                 }.value
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.activeTabID == tabID else { return }
                 // DirectoryLister already returns folders-first, name-ascending
                 // order; sorting again on a 100k folder costs another second.
                 let sorted = key == .name && ascending
                     ? listed
                     : FileSort.sorted(listed, by: key, ascending: ascending)
                 self.items = sorted
+                if let row = self.pendingScrollRow {
+                    self.pendingScrollRow = nil
+                    self.requestScroll(row)
+                }
                 if let pending = self.pendingSelection {
                     self.pendingSelection = nil
                     if self.items.contains(where: { $0.id == pending }) {
@@ -132,6 +272,8 @@ final class AppModel {
             return
         }
         currentURL = target
+        currentScrollRow = 0
+        pendingScrollRow = 0
         searchText = ""
         history = Array(history.prefix(historyIndex + 1))
         history.append(target)
@@ -197,6 +339,8 @@ final class AppModel {
 
     private func applyHistory() {
         currentURL = history[historyIndex]
+        currentScrollRow = 0
+        pendingScrollRow = 0
         searchText = ""
         sidebarSelection = SidebarLocation.match(currentURL)?.id
         selection.removeAll()
