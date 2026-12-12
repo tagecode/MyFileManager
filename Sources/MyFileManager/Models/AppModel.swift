@@ -6,21 +6,55 @@ import Observation
 @MainActor
 @Observable
 final class AppModel {
-    var currentURL: URL
-    private(set) var tabs: [BrowserTab]
-    private(set) var activeTabID: UUID
-    var items: [FileItem] = []
-    var selection: Set<URL> = []
-    var isLoading = false
-    var errorMessage: String?
+    let panes: [PaneState]
+    var activePaneIndex = 0
+    var activePane: PaneState { panes[activePaneIndex] }
+
+    var currentURL: URL {
+        get { activePane.currentURL }
+        set { activePane.currentURL = newValue }
+    }
+    var tabs: [BrowserTab] {
+        get { activePane.tabs }
+        set { activePane.tabs = newValue }
+    }
+    var activeTabID: UUID {
+        get { activePane.activeTabID }
+        set { activePane.activeTabID = newValue }
+    }
+    var items: [FileItem] {
+        get { activePane.items }
+        set { activePane.items = newValue }
+    }
+    var selection: Set<URL> {
+        get { activePane.selection }
+        set { activePane.selection = newValue }
+    }
+    var isLoading: Bool {
+        get { activePane.isLoading }
+        set { activePane.isLoading = newValue }
+    }
+    var errorMessage: String? {
+        get { activePane.errorMessage }
+        set { activePane.errorMessage = newValue }
+    }
+    var sidebarSelection: URL? {
+        get { activePane.sidebarSelection }
+        set { activePane.sidebarSelection = newValue }
+    }
+    var history: [URL] {
+        get { activePane.history }
+        set { activePane.history = newValue }
+    }
+    var historyIndex: Int {
+        get { activePane.historyIndex }
+        set { activePane.historyIndex = newValue }
+    }
     var showInspector = true
-    var sidebarSelection: URL?
     var bookmarks: [SidebarLocation] = BookmarkStore.load()
     var volumes: [SidebarLocation] = SidebarLocation.volumes
     var folderSizes: [URL: Int64] = [:]
     private var folderSizeTasks: [URL: Task<Void, Never>] = [:]
-    private(set) var history: [URL]
-    private(set) var historyIndex: Int
 
     var includeHidden: Bool = UserDefaults.standard.bool(forKey: "browse.includeHidden") {
         didSet {
@@ -63,9 +97,11 @@ final class AppModel {
 
     /// Live name filter for the current folder (FR-SRCH-01). Recursive and
     /// content search arrive in later milestones; this is the entry point.
-    var searchText: String = "" {
-        didSet {
-            guard searchText != oldValue else { return }
+    var searchText: String {
+        get { activePane.searchText }
+        set {
+            guard newValue != activePane.searchText else { return }
+            activePane.searchText = newValue
             selection = selection.intersection(Set(visibleItems.map(\.id)))
             currentScrollRow = 0
             pendingScrollRow = 0
@@ -107,8 +143,10 @@ final class AppModel {
     }
 
     var selectedTag: String? {
-        didSet {
-            guard selectedTag != oldValue else { return }
+        get { activePane.selectedTag }
+        set {
+            guard newValue != activePane.selectedTag else { return }
+            activePane.selectedTag = newValue
             selection = selection.intersection(Set(visibleItems.map(\.id)))
             currentScrollRow = 0
             pendingScrollRow = 0
@@ -127,22 +165,22 @@ final class AppModel {
 
     /// The table reports its first visible row; it is saved into the active
     /// tab on a switch and replayed after the new tab's list is laid out.
-    @ObservationIgnored var currentScrollRow = 0
+    var currentScrollRow: Int {
+        get { activePane.currentScrollRow }
+        set { activePane.currentScrollRow = newValue }
+    }
     private(set) var scrollRequestToken = 0
     private(set) var scrollRequestRow = 0
-    @ObservationIgnored private var pendingScrollRow: Int?
+    var pendingScrollRow: Int? {
+        get { activePane.pendingScrollRow }
+        set { activePane.pendingScrollRow = newValue }
+    }
 
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
         let start = ProcessInfo.processInfo.environment["APP_START_PATH"]
             .map { URL(fileURLWithPath: $0).standardizedFileURL } ?? home
-        currentURL = start
-        history = [start]
-        historyIndex = 0
-        sidebarSelection = SidebarLocation.match(start)?.id
-        let tab = BrowserTab(url: start)
-        tabs = [tab]
-        activeTabID = tab.id
+        panes = [PaneState(url: start)]
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
