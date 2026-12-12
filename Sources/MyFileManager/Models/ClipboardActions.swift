@@ -16,6 +16,10 @@ extension AppModel {
         items.filter { selection.contains($0.url) }
     }
 
+    func selectAll() {
+        selection = Set(visibleItems.map(\.url))
+    }
+
     var canPasteFiles: Bool {
         _ = pasteboardRevision
         return NSPasteboard.general.canReadObject(

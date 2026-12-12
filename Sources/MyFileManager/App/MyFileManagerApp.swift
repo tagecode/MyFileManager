@@ -87,7 +87,14 @@ struct MyFileManagerApp: App {
                 model.paste(move: true)
             }
             .keyboardShortcut("v", modifiers: [.command, .option])
-            .disabled(model.mutation != nil)
+
+            Divider()
+
+            Button("Select All") {
+                model.selectAll()
+            }
+            .keyboardShortcut("a")
+            .disabled(model.visibleItems.isEmpty || model.mutation != nil)
         }
 
         CommandGroup(after: .pasteboard) {
