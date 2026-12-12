@@ -44,6 +44,14 @@ extension AppModel {
         paste(move: false)
     }
 
+    func copySelection(to directory: URL) {
+        transfer(orderedSelection.map(\.url), to: directory, style: .copy)
+    }
+
+    func moveSelection(to directory: URL) {
+        transfer(orderedSelection.map(\.url), to: directory, style: .move)
+    }
+
     func paste(move: Bool) {
         guard let payload = readClipboard() else { return }
         transfer(

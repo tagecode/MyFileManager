@@ -4,12 +4,13 @@ import SwiftUI
 @main
 struct MyFileManagerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel()
+    @State private var workspace = WorkspaceModel()
+    private var model: AppModel { workspace.activeModel }
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
 
     var body: some Scene {
         Window("MyFileManager", id: "main") {
-            ContentView(model: model)
+            ContentView(workspace: workspace)
                 .preferredColorScheme(Appearance(rawValue: appearanceRaw)?.colorScheme)
                 .frame(minWidth: 900, minHeight: 520)
         }
@@ -42,6 +43,29 @@ struct MyFileManagerApp: App {
                 model.newTab()
             }
             .keyboardShortcut("t")
+
+            Button("Show Second Pane") {
+                workspace.toggleSecondPane()
+            }
+            .keyboardShortcut("d", modifiers: [.command, .control])
+
+            Button("Switch Pane") {
+                workspace.switchPane()
+            }
+            .keyboardShortcut(.tab, modifiers: [.option])
+            .disabled(!workspace.showSecondPane)
+
+            Button("Copy to Other Pane") {
+                workspace.copySelectionToOtherPane(move: false)
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(!workspace.showSecondPane || model.selection.isEmpty || model.mutation != nil)
+
+            Button("Move to Other Pane") {
+                workspace.copySelectionToOtherPane(move: true)
+            }
+            .keyboardShortcut("x", modifiers: [.command, .shift])
+            .disabled(!workspace.showSecondPane || model.selection.isEmpty || model.mutation != nil)
 
             Button("Add to Sidebar") {
                 model.addBookmarkToSidebar()

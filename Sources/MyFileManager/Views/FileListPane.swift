@@ -2,6 +2,8 @@ import SwiftUI
 
 struct FileListPane: View {
     @Bindable var model: AppModel
+    var onActivate: () -> Void = {}
+    var onSwitchPane: () -> Void = {}
 
     var body: some View {
         let shown = model.visibleItems
@@ -20,6 +22,8 @@ struct FileListPane: View {
                     model.importItems(urls, into: target?.url ?? model.currentURL, move: move)
                 },
                 hiddenColumns: model.hiddenColumns,
+                onActivate: onActivate,
+                onSwitchPane: onSwitchPane,
                 folderSizes: model.folderSizes,
                 onRequestFolderSize: { model.requestFolderSize(for: $0) }
             )

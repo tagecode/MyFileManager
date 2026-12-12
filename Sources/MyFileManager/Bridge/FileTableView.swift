@@ -18,6 +18,8 @@ struct FileTableView: NSViewRepresentable {
     let onRenameUnavailable: () -> Void
     let onDrop: ([URL], FileItem?, Bool) -> Void
     let hiddenColumns: Set<String>
+    let onActivate: () -> Void
+    let onSwitchPane: () -> Void
     let folderSizes: [URL: Int64]
     let onRequestFolderSize: (FileItem) -> Void
 
@@ -36,6 +38,12 @@ struct FileTableView: NSViewRepresentable {
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.target = context.coordinator
+        table.onMouseDown = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onActivate()
+        }
+        table.onSwitchPane = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onSwitchPane()
+        }
         table.doubleAction = #selector(Coordinator.doubleClickRow)
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
@@ -508,7 +516,14 @@ final class NameTextField: NSTextField {
 }
 
 final class FileTable: NSTableView {
+    var onMouseDown: (() -> Void)?
+    var onSwitchPane: (() -> Void)?
     var onRename: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?()
+        super.mouseDown(with: event)
+    }
     var onOpenSelected: (() -> Void)?
     var onSpace: (() -> Void)?
     var quickLook: QuickLookController?
@@ -520,6 +535,10 @@ final class FileTable: NSTableView {
         }
         if event.keyCode == 125, event.modifierFlags.contains(.command) { // ⌘↓ opens
             onOpenSelected?()
+            return
+        }
+        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            onSwitchPane?()
             return
         }
         if event.keyCode == 49 { // Space: Quick Look, matching Finder

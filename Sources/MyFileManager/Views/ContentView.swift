@@ -3,23 +3,25 @@ import MyFileManagerKit
 import SwiftUI
 
 struct ContentView: View {
-    @Bindable var model: AppModel
+    @Bindable var workspace: WorkspaceModel
+
+    private var model: AppModel { workspace.activeModel }
 
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
         } content: {
-            VStack(spacing: 0) {
-                TabBarView(model: model)
-                PathBarView(model: model)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 30)
-                    .background(.bar)
-                    .overlay(alignment: .bottom) { Divider() }
-                FileListPane(model: model)
+            HStack(spacing: 0) {
+                pane(workspace.leftPane, side: .left)
+                    .frame(minWidth: 340)
+                if workspace.showSecondPane {
+                    Divider()
+                    pane(workspace.rightPane, side: .right)
+                        .frame(minWidth: 340)
+                }
             }
-            .navigationSplitViewColumnWidth(min: 460, ideal: 680)
+            .navigationSplitViewColumnWidth(min: 680, ideal: 980)
         } detail: {
             if model.showInspector {
                 InspectorView(model: model)
@@ -58,7 +60,7 @@ struct ContentView: View {
 
             ToolbarItem(placement: .primaryAction) {
                 SearchField(
-                    text: $model.searchText,
+                    text: Binding(get: { model.searchText }, set: { model.searchText = $0 }),
                     placeholder: String(localized: "Search this folder"),
                     focusToken: model.focusSearchToken
                 )
@@ -67,12 +69,12 @@ struct ContentView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
-                    Picker("Sort By", selection: $model.sortKey) {
+                    Picker("Sort By", selection: Binding(get: { model.sortKey }, set: { model.sortKey = $0 })) {
                         Text("Name").tag(FileSortKey.name)
                         Text("Date Modified").tag(FileSortKey.modified)
                         Text("Size").tag(FileSortKey.size)
                     }
-                    Toggle("Ascending", isOn: $model.sortAscending)
+                    Toggle("Ascending", isOn: Binding(get: { model.sortAscending }, set: { model.sortAscending = $0 }))
                 } label: {
                     Label("Sort", systemImage: "arrow.up.arrow.down")
                 }
@@ -87,6 +89,13 @@ struct ContentView: View {
                     )
                 }
                 .help("Show or hide hidden files")
+
+                Button {
+                    workspace.toggleSecondPane()
+                } label: {
+                    Label("Second Pane", systemImage: "rectangle.split.2x1")
+                }
+                .help("Show or hide the second pane")
 
                 Button {
                     model.showInspector.toggle()
@@ -125,6 +134,44 @@ struct ContentView: View {
             Button("OK", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
+        }
+    }
+
+    private func pane(_ pane: AppModel, side: WorkspaceModel.Side) -> some View {
+        BrowserColumn(
+            model: pane,
+            isActive: workspace.activeSide == side,
+            onActivate: { workspace.activate(side) },
+            onSwitchPane: { workspace.switchPane() }
+        )
+    }
+}
+
+private struct BrowserColumn: View {
+    @Bindable var model: AppModel
+    let isActive: Bool
+    let onActivate: () -> Void
+    let onSwitchPane: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabBarView(model: model)
+                .simultaneousGesture(TapGesture().onEnded { onActivate() })
+            PathBarView(model: model)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 30)
+                .background(.bar)
+                .overlay(alignment: .bottom) { Divider() }
+                .simultaneousGesture(TapGesture().onEnded { onActivate() })
+            FileListPane(model: model, onActivate: onActivate, onSwitchPane: onSwitchPane)
+        }
+        .task { model.reload() }
+        .onChange(of: model.selection) { _, _ in onActivate() }
+        .onChange(of: model.currentURL) { _, _ in onActivate() }
+        .overlay {
+            Rectangle()
+                .strokeBorder(isActive ? Color.accentColor : .clear, lineWidth: 2)
+                .allowsHitTesting(false)
         }
     }
 }
