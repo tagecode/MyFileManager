@@ -11,6 +11,7 @@ struct BrowserTab: Identifiable {
     var historyIndex = 0
     var selection: Set<URL> = []
     var searchText = ""
+    var selectedTag: String?
     var items: [FileItem] = []
     var scrollRow = 0
 

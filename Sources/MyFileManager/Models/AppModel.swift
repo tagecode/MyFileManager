@@ -96,7 +96,30 @@ final class AppModel {
     }
 
     var visibleItems: [FileItem] {
-        FileFilter.items(items, matching: searchText)
+        var result = items
+        if let selectedTag {
+            result = result.filter { $0.tags.contains(selectedTag) }
+        }
+        if !searchText.isEmpty {
+            result = FileFilter.items(result, matching: searchText)
+        }
+        return result
+    }
+
+    var selectedTag: String? {
+        didSet {
+            guard selectedTag != oldValue else { return }
+            selection = selection.intersection(Set(visibleItems.map(\.id)))
+            currentScrollRow = 0
+            pendingScrollRow = 0
+            requestScroll(0)
+        }
+    }
+
+    var availableTags: [String] {
+        var seen = Set<String>()
+        return items.flatMap(\.tags).filter { seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var watcher: DirectoryWatcher?
@@ -401,6 +424,7 @@ final class AppModel {
         tab.historyIndex = historyIndex
         tab.selection = selection
         tab.searchText = searchText
+        tab.selectedTag = selectedTag
         tab.items = items
         tab.scrollRow = currentScrollRow
         tabs[index] = tab
@@ -419,6 +443,7 @@ final class AppModel {
         historyIndex = tab.historyIndex
         selection = tab.selection
         searchText = tab.searchText
+        selectedTag = tab.selectedTag
         items = tab.items
         sidebarSelection = SidebarLocation.match(tab.url)?.id
         errorMessage = nil
@@ -565,6 +590,7 @@ final class AppModel {
         currentScrollRow = 0
         pendingScrollRow = 0
         searchText = ""
+        selectedTag = nil
         history = Array(history.prefix(historyIndex + 1))
         history.append(target)
         historyIndex = history.count - 1
@@ -632,6 +658,7 @@ final class AppModel {
         currentScrollRow = 0
         pendingScrollRow = 0
         searchText = ""
+        selectedTag = nil
         sidebarSelection = SidebarLocation.match(currentURL)?.id
         selection.removeAll()
         reload()
@@ -668,7 +695,7 @@ final class AppModel {
                     guard item.tags.isEmpty, let tags = oldTags[item.id], !tags.isEmpty else { return item }
                     return item.withTags(tags)
                 }
-                self.applyListing(merged, tabID: tabID)
+                _ = self.applyListing(merged, tabID: tabID)
                 self.errorMessage = nil
             } catch {
                 // A refresh failure keeps the current rows.

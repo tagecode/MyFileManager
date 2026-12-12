@@ -9,6 +9,9 @@ struct SidebarView: View {
             favorites: SidebarLocation.favorites,
             volumes: model.volumes,
             bookmarks: model.bookmarks,
+            tags: model.availableTags,
+            selectedTag: model.selectedTag,
+            onSelectTag: { model.selectedTag = $0 },
             onDrop: { urls, target, move in
                 model.importItems(urls, into: target, move: move)
             },

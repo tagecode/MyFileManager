@@ -10,6 +10,9 @@ struct SidebarTable: NSViewRepresentable {
     let favorites: [SidebarLocation]
     let volumes: [SidebarLocation]
     let bookmarks: [SidebarLocation]
+    let tags: [String]
+    let selectedTag: String?
+    let onSelectTag: (String?) -> Void
     let onDrop: ([URL], URL, Bool) -> Void
     let onRemoveBookmark: (URL) -> Void
     let onMoveBookmark: (URL, Int) -> Void
@@ -70,6 +73,7 @@ struct SidebarTable: NSViewRepresentable {
         enum Row {
             case header(String)
             case location(SidebarLocation)
+            case tag(String)
 
             var isHeader: Bool {
                 if case .header = self { return true }
@@ -86,6 +90,10 @@ struct SidebarTable: NSViewRepresentable {
                 newRows += [Row.header(String(localized: "Bookmarks"))]
                 newRows += parent.bookmarks.map(Row.location)
             }
+            if !parent.tags.isEmpty {
+                newRows += [Row.header(String(localized: "Tags"))]
+                newRows += parent.tags.map(Row.tag)
+            }
             guard newRows.count != rows.count
                 || zip(newRows, rows).contains(where: { !same($0, $1) })
             else { return }
@@ -98,12 +106,22 @@ struct SidebarTable: NSViewRepresentable {
             switch (lhs, rhs) {
             case let (.header(a), .header(b)): return a == b
             case let (.location(a), .location(b)): return a == b
+            case let (.tag(a), .tag(b)): return a == b
             default: return false
             }
         }
 
         func syncSelection() {
             guard let table = tableView else { return }
+            if let selectedTag = parent.selectedTag,
+               let row = rows.firstIndex(where: { if case let .tag(value) = $0 { return value == selectedTag } else { return false } }) {
+                if table.selectedRow != row {
+                    isSyncing = true
+                    table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                    isSyncing = false
+                }
+                return
+            }
             guard let selected = parent.selection,
                   let row = rows.firstIndex(where: { if case let .location(location) = $0 { return location.id == selected } else { return false } })
             else {
@@ -147,6 +165,10 @@ struct SidebarTable: NSViewRepresentable {
                     cell.menu = bookmarkMenu(for: location)
                 }
                 return cell
+            case let .tag(tag):
+                let cell = SidebarCell(reusableIdentifier: "tag")
+                cell.showTag(tag)
+                return cell
             }
         }
 
@@ -171,8 +193,16 @@ struct SidebarTable: NSViewRepresentable {
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !isSyncing, let table = tableView else { return }
             let row = table.selectedRow
-            guard rows.indices.contains(row), case let .location(location) = rows[row] else { return }
-            parent.selection = location.id
+            guard rows.indices.contains(row) else { return }
+            switch rows[row] {
+            case let .location(location):
+                parent.onSelectTag(nil)
+                parent.selection = location.id
+            case let .tag(tag):
+                parent.onSelectTag(tag)
+            case .header:
+                break
+            }
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
@@ -292,6 +322,16 @@ private final class SidebarCell: NSTableCellView {
         title.stringValue = text
         title.font = .systemFont(ofSize: 11, weight: .semibold)
         title.textColor = .secondaryLabelColor
+    }
+
+    func showTag(_ tag: String) {
+        icon.isHidden = false
+        detail.isHidden = true
+        icon.image = NSImage(systemSymbolName: "tag.fill", accessibilityDescription: nil)
+        icon.contentTintColor = .controlAccentColor
+        title.stringValue = tag
+        title.font = .systemFont(ofSize: 13)
+        title.textColor = .labelColor
     }
 
     func show(_ location: SidebarLocation) {
