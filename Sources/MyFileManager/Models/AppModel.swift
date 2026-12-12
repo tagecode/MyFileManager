@@ -180,7 +180,8 @@ final class AppModel {
     /// ⌘Z after closing one or more tabs. Tabs go back at their old positions
     /// and the last one becomes active, matching Finder.
     private func registerCloseUndo(_ removed: [(Int, BrowserTab)]) {
-        guard !removed.isEmpty, let manager = undoManager else { return }
+        guard !removed.isEmpty else { return }
+        let manager = tabUndoManager
         manager.registerUndo(withTarget: self) { model in
             for (index, tab) in removed.sorted(by: { $0.0 < $1.0 }) {
                 model.tabs.insert(tab, at: min(index, model.tabs.count))
@@ -198,6 +199,44 @@ final class AppModel {
         persistActiveTab()
         let tab = tabs.remove(at: from)
         tabs.insert(tab, at: min(to, tabs.count))
+    }
+
+    /// Tabs keep their own undo stack: NSWindow.undoManager is nil in a plain
+    /// SwiftUI window, and text editing still needs the field editor's stack.
+    @ObservationIgnored let tabUndoManager = UndoManager()
+
+    var canUndo: Bool {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
+           let manager = text.undoManager, manager.canUndo {
+            return true
+        }
+        return tabUndoManager.canUndo
+    }
+
+    var canRedo: Bool {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
+           let manager = text.undoManager, manager.canRedo {
+            return true
+        }
+        return tabUndoManager.canRedo
+    }
+
+    func performUndo() {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
+           let manager = text.undoManager, manager.canUndo {
+            manager.undo()
+            return
+        }
+        tabUndoManager.undo()
+    }
+
+    func performRedo() {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
+           let manager = text.undoManager, manager.canRedo {
+            manager.redo()
+            return
+        }
+        tabUndoManager.redo()
     }
 
     func markScroll(_ row: Int) {

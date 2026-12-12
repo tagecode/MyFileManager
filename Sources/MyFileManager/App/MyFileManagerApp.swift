@@ -26,6 +26,13 @@ struct MyFileManagerApp: App {
 
     @CommandsBuilder
     private var appCommands: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { model.performUndo() }
+                .keyboardShortcut("z")
+            Button("Redo") { model.performRedo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("New Tab") {
                 model.newTab()

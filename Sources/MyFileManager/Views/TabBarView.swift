@@ -46,25 +46,28 @@ struct TabBarView: View {
                         .truncationMode(.middle)
                 }
                 .padding(.leading, 10)
-                .padding(.trailing, active || hoveredID == tab.id ? 2 : 10)
+                .padding(.trailing, 2)
                 .frame(maxWidth: 200, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if active || hoveredID == tab.id {
-                Button {
-                    model.closeTab(id: tab.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 6)
-                .help("Close Tab")
+            // Always reserve the close button's space, otherwise showing it on
+            // hover moves the chip under the pointer and the button flickers.
+            let showsClose = active || hoveredID == tab.id
+            Button {
+                model.closeTab(id: tab.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
             }
+            .buttonStyle(.plain)
+            .padding(.trailing, 6)
+            .opacity(showsClose ? 1 : 0)
+            .allowsHitTesting(showsClose)
+            .help("Close Tab")
         }
         .frame(height: 32)
         .background(active ? Color(nsColor: .controlBackgroundColor) : .clear)
