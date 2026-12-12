@@ -17,6 +17,8 @@ final class AppModel {
     var sidebarSelection: URL?
     var bookmarks: [SidebarLocation] = BookmarkStore.load()
     var volumes: [SidebarLocation] = SidebarLocation.volumes
+    var folderSizes: [URL: Int64] = [:]
+    private var folderSizeTasks: [URL: Task<Void, Never>] = [:]
     private(set) var history: [URL]
     private(set) var historyIndex: Int
 
@@ -31,6 +33,19 @@ final class AppModel {
         (UserDefaults.standard.string(forKey: "list.hiddenColumns") ?? "")
             .split(separator: ",").map(String.init)
     )
+
+    func requestFolderSize(for item: FileItem) {
+        let url = item.id
+        guard item.isDirectory, item.size == nil, folderSizes[url] == nil, folderSizeTasks[url] == nil else { return }
+        folderSizeTasks[url] = Task.detached(priority: .utility) { [weak self] in
+            let total = DirectorySizer.totalAllocatedSize(of: url)
+            await MainActor.run {
+                guard let self else { return }
+                self.folderSizeTasks[url] = nil
+                if let total { self.folderSizes[url] = total }
+            }
+        }
+    }
 
     func toggleColumn(_ id: String) {
         guard id != "name" else { return }
@@ -621,9 +636,35 @@ final class AppModel {
     private func startWatching() {
         watcher?.stop()
         let watcher = DirectoryWatcher { [weak self] in
-            self?.reload()
+            self?.refresh()
         }
         self.watcher = watcher
         watcher.start(url: currentURL)
+    }
+
+    /// A filesystem change should update the list without flashing back to the
+    /// names-only pass. Keep the old rows on screen until the full listing lands.
+    private func refresh() {
+        loadTask?.cancel()
+        let url = currentURL
+        let hidden = includeHidden
+        let tabID = activeTabID
+        loadTask = Task { [weak self] in
+            do {
+                let listed = try await Task.detached(priority: .userInitiated) {
+                    try DirectoryLister.items(at: url, includeHidden: hidden)
+                }.value
+                guard let self, self.activeTabID == tabID, self.currentURL == url else { return }
+                let oldTags = Dictionary(self.items.map { ($0.id, $0.tags) }, uniquingKeysWith: { first, _ in first })
+                let merged = listed.map { item in
+                    guard item.tags.isEmpty, let tags = oldTags[item.id], !tags.isEmpty else { return item }
+                    return item.withTags(tags)
+                }
+                self.applyListing(merged, tabID: tabID)
+                self.errorMessage = nil
+            } catch {
+                // A refresh failure keeps the current rows.
+            }
+        }
     }
 }

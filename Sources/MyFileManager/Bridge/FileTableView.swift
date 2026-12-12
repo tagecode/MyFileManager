@@ -18,6 +18,8 @@ struct FileTableView: NSViewRepresentable {
     let onRenameUnavailable: () -> Void
     let onDrop: ([URL], FileItem?, Bool) -> Void
     let hiddenColumns: Set<String>
+    let folderSizes: [URL: Int64]
+    let onRequestFolderSize: (FileItem) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -86,16 +88,24 @@ struct FileTableView: NSViewRepresentable {
             coordinator.lastScrollToken = scrollRequestToken
             coordinator.scroll(to: scrollRequestRow)
         }
+        if coordinator.folderSizes != folderSizes {
+            coordinator.folderSizes = folderSizes
+            let rows = table.rows(in: table.visibleRect)
+            let sizeIndex = table.tableColumns.firstIndex { $0.identifier.rawValue == "size" }
+            if let sizeIndex, rows.length > 0 {
+                table.reloadData(forRowIndexes: IndexSet(integersIn: rows.lowerBound..<rows.upperBound), columnIndexes: IndexSet(integer: sizeIndex))
+            }
+        }
+        table.beginUpdates()
+        for column in table.tableColumns where column.identifier.rawValue != "name" {
+            column.isHidden = hiddenColumns.contains(column.identifier.rawValue)
+        }
+        table.endUpdates()
+        table.headerView?.needsDisplay = true
         if coordinator.items != items {
             let shrank = items.count < coordinator.items.count
             coordinator.items = items
             table.reloadData()
-            table.beginUpdates()
-            for column in table.tableColumns where column.identifier.rawValue != "name" {
-                column.isHidden = hiddenColumns.contains(column.identifier.rawValue)
-            }
-            table.endUpdates()
-            table.headerView?.needsDisplay = true
             if shrank {
                 // Do not scroll here: NSScrollView accounts for the header a
                 // second time and hides the only remaining row.
@@ -145,6 +155,7 @@ struct FileTableView: NSViewRepresentable {
         weak var tableView: FileTable?
         var lastRenameToken = 0
         var lastScrollToken = -1
+        var folderSizes: [URL: Int64] = [:]
         var anchorRow = 0
         var scrollObserver: NSObjectProtocol?
         private var lastReportedRow = -1
@@ -475,7 +486,13 @@ struct FileTableView: NSViewRepresentable {
         }
 
         private func sizeString(for item: FileItem) -> String {
-            if item.isDirectory { return "—" }
+            if item.isDirectory {
+                if let total = parent.folderSizes[item.id] ?? folderSizes[item.id] {
+                    return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+                }
+                parent.onRequestFolderSize(item)
+                return "…"
+            }
             guard let size = item.size else { return "—" }
             return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
         }

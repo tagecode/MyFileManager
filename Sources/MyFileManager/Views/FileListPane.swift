@@ -19,7 +19,9 @@ struct FileListPane: View {
                 onDrop: { urls, target, move in
                     model.importItems(urls, into: target?.url ?? model.currentURL, move: move)
                 },
-                hiddenColumns: model.hiddenColumns
+                hiddenColumns: model.hiddenColumns,
+                folderSizes: model.folderSizes,
+                onRequestFolderSize: { model.requestFolderSize(for: $0) }
             )
             .opacity(model.isLoading && shown.isEmpty ? 0 : 1)
 
