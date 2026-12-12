@@ -58,6 +58,25 @@ public struct FileItem: Identifiable, Hashable, Sendable {
 
     public var url: URL { id }
 
+    /// Returns a copy with Finder tags filled in after the fast listing.
+    public func withTags(_ tags: [String]) -> FileItem {
+        FileItem(
+            id: id,
+            name: name,
+            isDirectory: isDirectory,
+            isPackage: isPackage,
+            isSymbolicLink: isSymbolicLink,
+            isHidden: isHidden,
+            size: size,
+            modified: modified,
+            createdAt: createdAt,
+            isUbiquitous: isUbiquitous,
+            cloudStatus: cloudStatus,
+            kind: kind,
+            tags: tags
+        )
+    }
+
     /// True when a double click should enter the item instead of opening it.
     public var isBrowsableDirectory: Bool { isDirectory && !isPackage }
 

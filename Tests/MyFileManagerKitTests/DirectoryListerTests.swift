@@ -57,3 +57,17 @@ final class NamesListingTests: XCTestCase {
         XCTAssertEqual(Set(full.map(\.name)), Set(names.map(\.name)))
     }
 }
+
+final class FileTagsTests: XCTestCase {
+    func testReadsFinderTagsFromExtendedAttribute() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("MFMTag-\(UUID().uuidString).txt")
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["Red", "项目"], format: .binary, options: 0)
+        let result = plist.withUnsafeBytes { raw in
+            setxattr(url.path, "com.apple.metadata:_kMDItemUserTags", raw.baseAddress, raw.count, 0, 0)
+        }
+        XCTAssertEqual(result, 0)
+        XCTAssertEqual(FileTags.names(at: url), ["Red", "项目"])
+    }
+}

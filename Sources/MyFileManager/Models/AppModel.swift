@@ -376,6 +376,21 @@ final class AppModel {
                 guard let self, self.applyListing(listed, tabID: tabID) else { return }
                 self.isLoading = false
                 self.errorMessage = nil
+
+                // Tags cost one xattr per entry. Small folders get them in the
+                // background; large ones keep the empty column instead of
+                // spending seconds on metadata the user did not ask for.
+                if listed.count <= 5_000, listed.contains(where: { $0.tags.isEmpty }) {
+                    let tagged = await Task.detached(priority: .utility) {
+                        listed.map { $0.tags.isEmpty ? $0.withTags(FileTags.names(at: $0.id)) : $0 }
+                    }.value
+                    guard !Task.isCancelled, self.activeTabID == tabID else { return }
+                    if self.sortKey == .name, self.sortAscending {
+                        self.items = tagged
+                    } else {
+                        self.items = FileSort.sorted(tagged, by: self.sortKey, ascending: self.sortAscending)
+                    }
+                }
                 if benchmark {
                     fputs("[load] full \(clock.now - start)\n", stderr)
                 }
