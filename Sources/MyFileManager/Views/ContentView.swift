@@ -12,13 +12,15 @@ struct ContentView: View {
             SidebarView(model: model)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
         } content: {
-            HStack(spacing: 0) {
-                pane(workspace.leftPane, side: .left)
-                    .frame(minWidth: 340)
-                if workspace.showSecondPane {
-                    Divider()
-                    pane(workspace.rightPane, side: .right)
-                        .frame(minWidth: 340)
+            GeometryReader { geometry in
+                let available = max(geometry.size.width - 1, 2)
+                HStack(spacing: 0) {
+                    pane(workspace.leftPane, side: .left)
+                        .frame(width: workspace.showSecondPane ? available * workspace.splitFraction : geometry.size.width)
+                    if workspace.showSecondPane {
+                        paneDivider(available: available)
+                        pane(workspace.rightPane, side: .right)
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 680, ideal: 980)
@@ -32,64 +34,7 @@ struct ContentView: View {
             model.refreshPasteboardState()
         }
         .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                Button {
-                    model.goBack()
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .disabled(!model.canGoBack)
-                .help("Back to the previous folder")
-
-                Button {
-                    model.goForward()
-                } label: {
-                    Label("Forward", systemImage: "chevron.right")
-                }
-                .disabled(!model.canGoForward)
-                .help("Forward to the next folder")
-
-                Button {
-                    model.goUp()
-                } label: {
-                    Label("Enclosing Folder", systemImage: "chevron.up")
-                }
-                .disabled(model.currentURL.path == "/")
-                .help("Go to the enclosing folder")
-            }
-
-            ToolbarItem(placement: .primaryAction) {
-                SearchField(
-                    text: Binding(get: { model.searchText }, set: { model.searchText = $0 }),
-                    placeholder: String(localized: "Search this folder"),
-                    focusToken: model.focusSearchToken
-                )
-                .frame(width: 210)
-            }
-
             ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Picker("Sort By", selection: Binding(get: { model.sortKey }, set: { model.sortKey = $0 })) {
-                        Text("Name").tag(FileSortKey.name)
-                        Text("Date Modified").tag(FileSortKey.modified)
-                        Text("Size").tag(FileSortKey.size)
-                    }
-                    Toggle("Ascending", isOn: Binding(get: { model.sortAscending }, set: { model.sortAscending = $0 }))
-                } label: {
-                    Label("Sort", systemImage: "arrow.up.arrow.down")
-                }
-                .help("Sort")
-
-                Button {
-                    model.toggleHidden()
-                } label: {
-                    Label(
-                        model.includeHidden ? String(localized: "Hide Hidden Files") : String(localized: "Show Hidden Files"),
-                        systemImage: model.includeHidden ? "eye.slash" : "eye"
-                    )
-                }
-                .help("Show or hide hidden files")
-
                 Button {
                     workspace.toggleSecondPane()
                 } label: {
@@ -103,13 +48,6 @@ struct ContentView: View {
                     Label("Inspector", systemImage: "sidebar.right")
                 }
                 .help("Show or hide the inspector")
-
-                Button {
-                    model.reload()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .help("Refresh")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -137,6 +75,26 @@ struct ContentView: View {
         }
     }
 
+    private func paneDivider(available: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+            Rectangle()
+                .fill(Color.black.opacity(0.001))
+                .frame(width: 12)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            let fraction = (available * workspace.splitFraction + value.translation.width) / available
+                            workspace.splitFraction = min(max(fraction, 0.25), 0.75)
+                        }
+                )
+        }
+        .frame(width: 9)
+    }
+
     private func pane(_ pane: AppModel, side: WorkspaceModel.Side) -> some View {
         BrowserColumn(
             model: pane,
@@ -157,6 +115,7 @@ private struct BrowserColumn: View {
         VStack(spacing: 0) {
             TabBarView(model: model)
                 .simultaneousGesture(TapGesture().onEnded { onActivate() })
+            PaneToolbarView(model: model, onActivate: onActivate)
             PathBarView(model: model)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 30)
@@ -173,6 +132,74 @@ private struct BrowserColumn: View {
                 .strokeBorder(isActive ? Color.accentColor : .clear, lineWidth: 2)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+private struct PaneToolbarView: View {
+    @Bindable var model: AppModel
+    let onActivate: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { model.goBack(); onActivate() } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(!model.canGoBack)
+            .help("Back")
+
+            Button { model.goForward(); onActivate() } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(!model.canGoForward)
+            .help("Forward")
+
+            Button { model.goUp(); onActivate() } label: {
+                Image(systemName: "chevron.up")
+            }
+            .disabled(model.currentURL.path == "/")
+            .help("Enclosing Folder")
+
+            Divider().frame(height: 16)
+
+            SearchField(
+                text: Binding(get: { model.searchText }, set: { model.searchText = $0 }),
+                placeholder: String(localized: "Search this folder"),
+                focusToken: model.focusSearchToken
+            )
+            .frame(width: 150)
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Picker("Sort By", selection: Binding(get: { model.sortKey }, set: { model.sortKey = $0 })) {
+                    Text("Name").tag(FileSortKey.name)
+                    Text("Date Modified").tag(FileSortKey.modified)
+                    Text("Size").tag(FileSortKey.size)
+                }
+                Toggle("Ascending", isOn: Binding(get: { model.sortAscending }, set: { model.sortAscending = $0 }))
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Sort")
+
+            Button { model.toggleHidden() } label: {
+                Image(systemName: model.includeHidden ? "eye.slash" : "eye")
+            }
+            .help("Show or hide hidden files")
+
+            Button { model.reload() } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .help("Refresh")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .simultaneousGesture(TapGesture().onEnded { onActivate() })
     }
 }
 

@@ -11,6 +11,20 @@ final class WorkspaceModel {
     var activeSide: Side = .left
     var showSecondPane = false
 
+    /// Left pane fraction of the content width. Persisted across relaunches.
+    var splitFraction: Double {
+        didSet {
+            let clamped = min(max(splitFraction, 0.25), 0.75)
+            if clamped != splitFraction { splitFraction = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "pane.splitFraction")
+        }
+    }
+
+    init() {
+        let stored = UserDefaults.standard.double(forKey: "pane.splitFraction")
+        splitFraction = stored == 0 ? 0.5 : min(max(stored, 0.25), 0.75)
+    }
+
     var activeModel: AppModel {
         activeSide == .left ? leftPane : rightPane
     }
