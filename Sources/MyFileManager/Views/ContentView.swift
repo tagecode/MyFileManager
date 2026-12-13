@@ -72,6 +72,12 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .showTransferQueue)) { _ in
             showTransfers = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .pauseTransfers)) { _ in
+            TransferCenter.shared.pause()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .resumeTransfers)) { _ in
+            TransferCenter.shared.resume()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .transferQueueFinished)) { _ in
             workspace.leftPane.reload()
             workspace.rightPane.reload()

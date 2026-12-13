@@ -23,6 +23,16 @@ struct MyFileManagerApp: App {
                     NotificationCenter.default.post(name: .showTransferQueue, object: nil)
                 }
                 .keyboardShortcut("j", modifiers: [.option, .command])
+
+                Button("Pause Transfers") {
+                    NotificationCenter.default.post(name: .pauseTransfers, object: nil)
+                }
+                .keyboardShortcut("p", modifiers: [.option, .command])
+
+                Button("Resume Transfers") {
+                    NotificationCenter.default.post(name: .resumeTransfers, object: nil)
+                }
+                .keyboardShortcut("p", modifiers: [.option, .command, .shift])
             }
         }
 

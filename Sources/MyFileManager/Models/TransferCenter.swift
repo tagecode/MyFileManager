@@ -4,6 +4,8 @@ import Observation
 
 extension Notification.Name {
     static let showTransferQueue = Notification.Name("showTransferQueue")
+    static let pauseTransfers = Notification.Name("pauseTransfers")
+    static let resumeTransfers = Notification.Name("resumeTransfers")
 }
 
 extension Notification.Name {

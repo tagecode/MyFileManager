@@ -2604,6 +2604,38 @@
           }
         }
       }
+    },
+    "Pause Transfers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause Transfers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停传输"
+          }
+        }
+      }
+    },
+    "Resume Transfers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume Transfers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复传输"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
