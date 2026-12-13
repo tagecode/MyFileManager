@@ -127,7 +127,12 @@ public struct TransferEngine: Sendable {
         while true {
             try Task.checkCancellation()
             guard let data = try input.read(upToCount: chunkSize), !data.isEmpty else { break }
-            try output.write(contentsOf: data)
+            do {
+                try output.write(contentsOf: data)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain
+                && error.code == NSFileWriteOutOfSpaceError {
+                throw TransferError.diskFull
+            }
             copied += Int64(data.count)
             let elapsed = max(Date().timeIntervalSince(started), 0.001)
             let rate = Double(copied) / elapsed
@@ -297,6 +302,9 @@ public actor TransferQueue {
                 }
                 jobs[index].destination = destination
                 jobs[index].state = .completed
+            } catch TransferError.diskFull {
+                jobs[index].state = .failed(String(localized: "Not enough disk space"))
+                paused = true
             } catch is CancellationError {
                 jobs[index].state = .cancelled
             } catch {

@@ -65,6 +65,8 @@ private struct TransferJobRow: View {
             ProgressView(value: job.progress.fraction)
                 .progressViewStyle(.linear)
             HStack {
+                Image(systemName: "arrow.right")
+                    .font(.caption2)
                 Text(job.destinationDirectory.path)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -101,6 +103,13 @@ private struct TransferJobRow: View {
     private var detail: String {
         let done = ByteCountFormatter.string(fromByteCount: job.progress.bytesCopied, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: job.progress.totalBytes, countStyle: .file)
-        return "\(done) / \(total)"
+        var parts = ["\(done) / \(total)"]
+        if job.state == .running, job.progress.bytesPerSecond > 0 {
+            parts.append(String(format: "%.1f MB/s", job.progress.bytesPerSecond / 1_000_000))
+            if let remaining = job.progress.estimatedRemaining, remaining > 0, remaining < 86_400 {
+                parts.append(String(localized: "~\(Int(remaining.rounded())) s left"))
+            }
+        }
+        return parts.joined(separator: " · ")
     }
 }
