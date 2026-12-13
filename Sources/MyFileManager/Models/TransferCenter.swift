@@ -33,8 +33,8 @@ final class TransferCenter {
         guard !sources.isEmpty else { return }
         Task {
             await queue.enqueue(sources, to: directory, policy: .keepBoth)
-            await queue.start()
             await refresh()
+            await queue.start()
             startPolling()
         }
     }
