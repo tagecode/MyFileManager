@@ -17,6 +17,14 @@ struct MyFileManagerApp: App {
         .defaultSize(width: 1120, height: 720)
         .windowToolbarStyle(.unified)
         .commands { appCommands }
+        .commands {
+            CommandGroup(after: .sidebar) {
+                Button("Transfer Queue…") {
+                    NotificationCenter.default.post(name: .showTransferQueue, object: nil)
+                }
+                .keyboardShortcut("j", modifiers: [.option, .command])
+            }
+        }
 
         Settings {
             SettingsView()

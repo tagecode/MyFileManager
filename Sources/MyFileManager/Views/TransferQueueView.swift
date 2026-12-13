@@ -1,0 +1,106 @@
+import SwiftUI
+import MyFileManagerKit
+
+struct TransferQueueView: View {
+    @Bindable var center: TransferCenter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Transfer Queue")
+                    .font(.headline)
+                Spacer()
+                if center.isPaused {
+                    Button("Resume") { center.resume() }
+                } else {
+                    Button("Pause") { center.pause() }
+                        .disabled(!center.isBusy)
+                }
+            }
+
+            if center.jobs.isEmpty {
+                ContentUnavailableView(
+                    "No Transfers",
+                    systemImage: "arrow.left.arrow.right",
+                    description: Text("Copies started between panes appear here.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(center.jobs) { job in
+                            TransferJobRow(job: job) {
+                                center.cancel(job.id)
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 560, height: 380)
+    }
+}
+
+private struct TransferJobRow: View {
+    let job: TransferJob
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(job.source.lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !isFinished {
+                    Button("Cancel", action: cancel)
+                        .buttonStyle(.link)
+                }
+            }
+            ProgressView(value: job.progress.fraction)
+                .progressViewStyle(.linear)
+            HStack {
+                Text(job.destinationDirectory.path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Text(detail)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var isFinished: Bool {
+        switch job.state {
+        case .completed, .cancelled: return true
+        case .failed: return true
+        case .queued, .running, .paused: return false
+        }
+    }
+
+    private var status: String {
+        switch job.state {
+        case .queued: return String(localized: "Queued")
+        case .running: return String(localized: "Copying…")
+        case .paused: return String(localized: "Paused")
+        case .completed: return String(localized: "Done")
+        case .failed(let message): return message
+        case .cancelled: return String(localized: "Cancelled")
+        }
+    }
+
+    private var detail: String {
+        let done = ByteCountFormatter.string(fromByteCount: job.progress.bytesCopied, countStyle: .file)
+        let total = ByteCountFormatter.string(fromByteCount: job.progress.totalBytes, countStyle: .file)
+        return "\(done) / \(total)"
+    }
+}

@@ -2588,6 +2588,22 @@
           }
         }
       }
+    },
+    "Transfer Queue…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer Queue…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "传输队列…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var workspace: WorkspaceModel
+    @State private var showTransfers = false
 
     private var model: AppModel { workspace.activeModel }
 
@@ -43,6 +44,13 @@ struct ContentView: View {
                 .help("Show or hide the second pane")
 
                 Button {
+                    showTransfers = true
+                } label: {
+                    Label("Transfer Queue", systemImage: "arrow.left.arrow.right")
+                }
+                .help("Transfer Queue")
+
+                Button {
                     model.showInspector.toggle()
                 } label: {
                     Label("Inspector", systemImage: "sidebar.right")
@@ -58,6 +66,16 @@ struct ContentView: View {
             }
         }
         .task { model.reload() }
+        .sheet(isPresented: $showTransfers) {
+            TransferQueueView(center: TransferCenter.shared)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .showTransferQueue)) { _ in
+            showTransfers = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .transferQueueFinished)) { _ in
+            workspace.leftPane.reload()
+            workspace.rightPane.reload()
+        }
         .onChange(of: model.sidebarSelection) { _, newValue in
             guard let url = newValue, url.standardizedFileURL != model.currentURL else { return }
             model.go(to: url)

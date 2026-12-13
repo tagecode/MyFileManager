@@ -53,7 +53,7 @@ final class WorkspaceModel {
         if move {
             activeModel.moveSelection(to: destination)
         } else {
-            activeModel.copySelection(to: destination)
+            TransferCenter.shared.enqueue(activeModel.selectedItems.map(\.id), to: destination)
         }
     }
 }
