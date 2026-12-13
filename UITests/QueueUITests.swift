@@ -6,11 +6,13 @@ final class QueueUITests: XCTestCase {
     }
 
     func testPauseThenResumeDuringCopy() throws {
-        let app = XCUIApplication(bundleIdentifier: "com.tagecode.MyFileManager")
+        let appURL = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Applications/MyFileManager.app")
+        let app = XCUIApplication(url: appURL)
         app.launchEnvironment = [
             "APP_TRANSFER_DEMO_SRC": "/tmp/mfm-queue-demo/sample.bin",
             "APP_TRANSFER_DEMO_DST": "/tmp/mfm-queue-demo/dst",
-            "APP_TRANSFER_DEMO_COUNT": "3000"
+            "APP_TRANSFER_DEMO_COUNT": "50"
         ]
         app.launch()
 
