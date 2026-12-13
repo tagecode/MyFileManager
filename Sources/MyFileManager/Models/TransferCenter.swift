@@ -29,14 +29,12 @@ final class TransferCenter {
         jobs.contains { [.queued, .running, .paused].contains($0.state) }
     }
 
-    func enqueue(_ sources: [URL], to directory: URL) {
+    func enqueue(_ sources: [URL], to directory: URL) async {
         guard !sources.isEmpty else { return }
-        Task {
-            await queue.enqueue(sources, to: directory, policy: .keepBoth)
-            await refresh()
-            await queue.start()
-            startPolling()
-        }
+        await queue.enqueue(sources, to: directory, policy: .keepBoth)
+        await refresh()
+        await queue.start()
+        startPolling()
     }
 
     func pause() {
