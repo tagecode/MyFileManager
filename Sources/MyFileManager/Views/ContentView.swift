@@ -49,6 +49,7 @@ struct ContentView: View {
                     Label("Transfer Queue", systemImage: "arrow.left.arrow.right")
                 }
                 .help("Transfer Queue")
+                .accessibilityIdentifier("transferQueueButton")
 
                 Button {
                     model.showInspector.toggle()
@@ -65,7 +66,18 @@ struct ContentView: View {
                 }
             }
         }
-        .task { model.reload() }
+        .task {
+            model.reload()
+            let environment = ProcessInfo.processInfo.environment
+            if let source = environment["APP_TRANSFER_DEMO_SRC"],
+               let directory = environment["APP_TRANSFER_DEMO_DST"] {
+                let count = Int(environment["APP_TRANSFER_DEMO_COUNT"] ?? "10") ?? 10
+                await TransferCenter.shared.enqueue(
+                    Array(repeating: URL(fileURLWithPath: source), count: count),
+                    to: URL(fileURLWithPath: directory)
+                )
+            }
+        }
         .sheet(isPresented: $showTransfers) {
             TransferQueueView(center: TransferCenter.shared)
         }

@@ -12,8 +12,10 @@ struct TransferQueueView: View {
                 Spacer()
                 if center.isPaused {
                     Button("Resume") { center.resume() }
+                        .accessibilityIdentifier("resumeTransfers")
                 } else {
                     Button("Pause") { center.pause() }
+                        .accessibilityIdentifier("pauseTransfers")
                         .disabled(!center.isBusy)
                 }
             }
