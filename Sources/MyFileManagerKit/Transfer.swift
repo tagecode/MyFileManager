@@ -134,6 +134,11 @@ public struct TransferEngine: Sendable {
                 throw TransferError.diskFull
             }
             copied += Int64(data.count)
+            if let raw = ProcessInfo.processInfo.environment["MFM_THROTTLE_BYTES_PER_SECOND"],
+               let limit = Double(raw), limit > 0 {
+                let micros = Double(data.count) / limit * 1_000_000
+                usleep(useconds_t(max(0, micros)))
+            }
             let elapsed = max(Date().timeIntervalSince(started), 0.001)
             let rate = Double(copied) / elapsed
             let remaining = rate > 0 ? Double(total - copied) / rate : nil

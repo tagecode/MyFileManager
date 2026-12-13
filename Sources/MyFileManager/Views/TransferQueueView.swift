@@ -61,7 +61,9 @@ private struct TransferJobRow: View {
                     .foregroundStyle(.secondary)
                 if !isFinished {
                     Button("Cancel", action: cancel)
-                        .buttonStyle(.link)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("cancelTransfer")
+                        .accessibilityLabel("Cancel")
                 }
             }
             ProgressView(value: job.progress.fraction)
@@ -81,6 +83,7 @@ private struct TransferJobRow: View {
             }
         }
         .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
     }
 
     private var isFinished: Bool {
