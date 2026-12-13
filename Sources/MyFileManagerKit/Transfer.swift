@@ -168,3 +168,145 @@ public struct TransferEngine: Sendable {
         return total
     }
 }
+
+public struct TransferJob: Identifiable, Sendable, Equatable {
+    public enum State: Equatable, Sendable {
+        case queued
+        case running
+        case paused
+        case completed
+        case failed(String)
+        case cancelled
+    }
+
+    public let id: UUID
+    public let source: URL
+    public let destinationDirectory: URL
+    public let policy: TransferConflictPolicy
+    public var state: State
+    public var progress: TransferProgress
+    public var destination: URL?
+
+    public init(
+        id: UUID = UUID(),
+        source: URL,
+        destinationDirectory: URL,
+        policy: TransferConflictPolicy = .keepBoth
+    ) {
+        self.id = id
+        self.source = source
+        self.destinationDirectory = destinationDirectory
+        self.policy = policy
+        state = .queued
+        progress = TransferProgress(
+            bytesCopied: 0,
+            totalBytes: 0,
+            filesCopied: 0,
+            filesTotal: 1,
+            bytesPerSecond: 0,
+            estimatedRemaining: nil
+        )
+    }
+}
+
+/// Sequential transfer queue. Pause takes effect between files; the file in
+/// flight is allowed to finish so no partial destination is left behind.
+public actor TransferQueue {
+    public private(set) var jobs: [TransferJob] = []
+    private var worker: Task<Void, Never>?
+    private var paused = false
+
+    public init() {}
+
+    @discardableResult
+    public func enqueue(
+        _ sources: [URL],
+        to directory: URL,
+        policy: TransferConflictPolicy = .keepBoth
+    ) -> [UUID] {
+        let newJobs = sources.map {
+            TransferJob(source: $0, destinationDirectory: directory, policy: policy)
+        }
+        jobs.append(contentsOf: newJobs)
+        return newJobs.map(\.id)
+    }
+
+    public func start() {
+        guard worker == nil, !paused else { return }
+        worker = Task { [weak self] in
+            await self?.run()
+        }
+    }
+
+    public func pause() {
+        paused = true
+        for index in jobs.indices where jobs[index].state == .queued {
+            jobs[index].state = .paused
+        }
+    }
+
+    public func resume() {
+        guard paused else { return }
+        paused = false
+        for index in jobs.indices where jobs[index].state == .paused {
+            jobs[index].state = .queued
+        }
+        start()
+    }
+
+    public func cancel(_ id: UUID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        switch jobs[index].state {
+        case .queued, .paused:
+            jobs[index].state = .cancelled
+        case .running:
+            jobs[index].state = .cancelled
+            worker?.cancel()
+        case .completed, .failed, .cancelled:
+            break
+        }
+    }
+
+    public func cancelAll() {
+        for index in jobs.indices where jobs[index].state != .completed {
+            jobs[index].state = .cancelled
+        }
+        worker?.cancel()
+    }
+
+    public func snapshot() -> [TransferJob] { jobs }
+
+    public func isPaused() -> Bool { paused }
+
+    private func run() async {
+        defer { worker = nil }
+        while !paused, !Task.isCancelled {
+            guard let index = jobs.firstIndex(where: { $0.state == .queued }) else { break }
+            jobs[index].state = .running
+            let job = jobs[index]
+            do {
+                let destination = try await TransferEngine().copy(
+                    from: job.source,
+                    to: job.destinationDirectory.appendingPathComponent(job.source.lastPathComponent),
+                    policy: job.policy
+                ) { [weak self] progress in
+                    Task { await self?.update(id: job.id, progress: progress) }
+                }
+                if jobs[index].state == .cancelled {
+                    continue
+                }
+                jobs[index].destination = destination
+                jobs[index].state = .completed
+            } catch is CancellationError {
+                jobs[index].state = .cancelled
+            } catch {
+                jobs[index].state = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func update(id: UUID, progress: TransferProgress) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].progress = progress
+    }
+}
