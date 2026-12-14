@@ -3,6 +3,32 @@ import Foundation
 import MyFileManagerKit
 import Observation
 
+/// A tab removed by Close Tab / Close Other Tabs / Close Tabs to the Right.
+/// The index lets undo put it back where it was; redo closes the same tab id.
+struct ClosedTabRecord {
+    let index: Int
+    let tab: BrowserTab
+}
+
+/// One entry in the window's unified undo history. Tabs and file mutations
+/// share a stack so ⌘Z always reverses the most recent visible change.
+enum FileUndoAction {
+    case closeTabs([ClosedTabRecord])
+    case rename(RenamePlan)
+    case trash([TrashRecord])
+
+    var actionName: String {
+        switch self {
+        case .closeTabs:
+            return String(localized: "Close Tab")
+        case .rename:
+            return String(localized: "Rename")
+        case .trash:
+            return String(localized: "Move to Trash")
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -102,11 +128,62 @@ final class AppModel {
         set {
             guard newValue != activePane.searchText else { return }
             activePane.searchText = newValue
-            selection = selection.intersection(Set(visibleItems.map(\.id)))
+            scheduleSearchUpdate()
+        }
+    }
+
+    @ObservationIgnored private var searchDebounceTask: Task<Void, Never>?
+
+    /// The query the list is currently filtered by. The text field updates
+    /// immediately, while filtering waits for the 150 ms debounce.
+    var effectiveSearchText: String {
+        activePane.filteredSearchText
+    }
+
+    private func scheduleSearchUpdate() {
+        searchDebounceTask?.cancel()
+        let query = activePane.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            applySearchFilter("")
+            return
+        }
+        let tabID = activeTabID
+        searchDebounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, let self, self.activeTabID == tabID else { return }
+            self.applySearchFilter(self.activePane.searchText.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    private func applySearchFilter(_ query: String) {
+        let wasSearching = !activePane.filteredSearchText.isEmpty
+        let willSearch = !query.isEmpty
+        guard query != activePane.filteredSearchText else { return }
+
+        if !wasSearching && willSearch {
+            activePane.searchReturnScrollRow = currentScrollRow
+        }
+        activePane.filteredSearchText = query
+        selection = selection.intersection(Set(visibleItems.map(\.id)))
+
+        if willSearch {
             currentScrollRow = 0
             pendingScrollRow = 0
             requestScroll(0)
+        } else if wasSearching {
+            let row = activePane.searchReturnScrollRow ?? 0
+            activePane.searchReturnScrollRow = nil
+            currentScrollRow = row
+            pendingScrollRow = row
+            requestScroll(row)
         }
+    }
+
+    private func resetSearchForNavigation() {
+        searchDebounceTask?.cancel()
+        activePane.searchText = ""
+        activePane.filteredSearchText = ""
+        activePane.searchReturnScrollRow = nil
     }
 
     private(set) var focusSearchToken = 0
@@ -128,7 +205,7 @@ final class AppModel {
     @ObservationIgnored var pendingSelection: URL?
 
     var isSearching: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !activePane.filteredSearchText.isEmpty
     }
 
     var visibleItems: [FileItem] {
@@ -136,8 +213,8 @@ final class AppModel {
         if let selectedTag {
             result = result.filter { $0.tags.contains(selectedTag) }
         }
-        if !searchText.isEmpty {
-            result = FileFilter.items(result, matching: searchText)
+        if !activePane.filteredSearchText.isEmpty {
+            result = FileFilter.items(result, matching: activePane.filteredSearchText)
         }
         return result
     }
@@ -392,14 +469,7 @@ final class AppModel {
     /// and the last one becomes active, matching Finder.
     private func registerCloseUndo(_ removed: [(Int, BrowserTab)]) {
         guard !removed.isEmpty else { return }
-        let manager = tabUndoManager
-        manager.registerUndo(withTarget: self) { model in
-            for (index, tab) in removed.sorted(by: { $0.0 < $1.0 }) {
-                model.tabs.insert(tab, at: min(index, model.tabs.count))
-            }
-            if let last = removed.last?.1 { model.activate(last) }
-        }
-        manager.setActionName(String(localized: "Close Tab"))
+        recordUndo(.closeTabs(removed.map { ClosedTabRecord(index: $0.0, tab: $0.1) }))
     }
 
     func moveTab(id: UUID, to target: UUID) {
@@ -412,24 +482,76 @@ final class AppModel {
         tabs.insert(tab, at: min(to, tabs.count))
     }
 
-    /// Tabs keep their own undo stack: NSWindow.undoManager is nil in a plain
-    /// SwiftUI window, and text editing still needs the field editor's stack.
-    @ObservationIgnored let tabUndoManager = UndoManager()
+    /// The window's own undo stack. NSWindow.undoManager is nil in a plain
+    /// SwiftUI window, and the field editor keeps its own text stack; file and
+    /// tab actions share this one so their ordering stays chronological.
+    @ObservationIgnored private var undoHistory: [FileUndoAction] = []
+    @ObservationIgnored private var redoHistory: [FileUndoAction] = []
+    @ObservationIgnored private var undoInFlight = false
+    private(set) var undoRevision = 0
+
+    private func bumpUndoRevision() {
+        undoRevision &+= 1
+    }
+
+    func recordUndo(_ action: FileUndoAction) {
+        undoHistory.append(action)
+        redoHistory.removeAll()
+        bumpUndoRevision()
+    }
+
+    /// Used by a redo that was itself an undoable file action: pushing the
+    /// inverse must not discard the rest of the redo history.
+    func pushUndoAction(_ action: FileUndoAction) {
+        undoHistory.append(action)
+        bumpUndoRevision()
+    }
+
+    func pushRedoAction(_ action: FileUndoAction) {
+        redoHistory.append(action)
+        bumpUndoRevision()
+    }
+
+    func beginFileUndoAction() {
+        undoInFlight = true
+        bumpUndoRevision()
+    }
+
+    func endFileUndoAction() {
+        undoInFlight = false
+        bumpUndoRevision()
+    }
 
     var canUndo: Bool {
+        _ = undoRevision
         if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
            let manager = text.undoManager, manager.canUndo {
             return true
         }
-        return tabUndoManager.canUndo
+        return mutation == nil && !undoInFlight && !undoHistory.isEmpty
     }
 
     var canRedo: Bool {
+        _ = undoRevision
         if let text = NSApp.keyWindow?.firstResponder as? NSTextView,
            let manager = text.undoManager, manager.canRedo {
             return true
         }
-        return tabUndoManager.canRedo
+        return mutation == nil && !undoInFlight && !redoHistory.isEmpty
+    }
+
+    var undoMenuTitle: String {
+        _ = undoRevision
+        var title = String(localized: "Undo")
+        if let name = undoHistory.last?.actionName { title += " " + name }
+        return title
+    }
+
+    var redoMenuTitle: String {
+        _ = undoRevision
+        var title = String(localized: "Redo")
+        if let name = redoHistory.last?.actionName { title += " " + name }
+        return title
     }
 
     func performUndo() {
@@ -438,7 +560,22 @@ final class AppModel {
             manager.undo()
             return
         }
-        tabUndoManager.undo()
+        guard mutation == nil, !undoInFlight, let action = undoHistory.popLast() else { return }
+        switch action {
+        case .closeTabs(let closed):
+            for record in closed.sorted(by: { $0.index < $1.index }) {
+                tabs.insert(record.tab, at: min(record.index, tabs.count))
+            }
+            if let last = closed.last?.tab { activate(last) }
+            redoHistory.append(action)
+            bumpUndoRevision()
+        case .rename(let plan):
+            beginFileUndoAction()
+            undoRenameAction(plan, action: action)
+        case .trash(let records):
+            beginFileUndoAction()
+            undoTrashAction(records)
+        }
     }
 
     func performRedo() {
@@ -447,7 +584,38 @@ final class AppModel {
             manager.redo()
             return
         }
-        tabUndoManager.redo()
+        guard mutation == nil, !undoInFlight, let action = redoHistory.popLast() else { return }
+        switch action {
+        case .closeTabs(let closed):
+            redoCloseTabs(closed)
+            undoHistory.append(action)
+            bumpUndoRevision()
+        case .rename(let plan):
+            beginFileUndoAction()
+            redoRenameAction(plan, action: action)
+        case .trash(let records):
+            beginFileUndoAction()
+            redoTrashAction(records)
+        }
+    }
+
+    private func redoCloseTabs(_ closed: [ClosedTabRecord]) {
+        let ids = Set(closed.map(\.tab.id))
+        guard let firstIndex = closed.map(\.index).min() else { return }
+        let activeWasClosed = ids.contains(activeTabID)
+        if activeWasClosed { persistActiveTab() }
+        tabs.removeAll { ids.contains($0.id) }
+        guard activeWasClosed else { return }
+        guard !tabs.isEmpty else {
+            let tab = BrowserTab(url: currentURL)
+            tabs = [tab]
+            activeTabID = tab.id
+            restore(tab, reload: true)
+            return
+        }
+        let next = min(firstIndex, tabs.count - 1)
+        activeTabID = tabs[next].id
+        restore(tabs[next], reload: true)
     }
 
     func markScroll(_ row: Int) {
@@ -480,7 +648,10 @@ final class AppModel {
         history = tab.history
         historyIndex = tab.historyIndex
         selection = tab.selection
-        searchText = tab.searchText
+        searchDebounceTask?.cancel()
+        activePane.searchText = tab.searchText
+        activePane.filteredSearchText = tab.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        activePane.searchReturnScrollRow = nil
         selectedTag = tab.selectedTag
         items = tab.items
         sidebarSelection = SidebarLocation.match(tab.url)?.id
@@ -503,26 +674,35 @@ final class AppModel {
         let hidden = includeHidden
         let bulk = DirectoryLister.usesBulkReader(at: url)
         let tabID = activeTabID
+        let key = sortKey
+        let ascending = sortAscending
         isLoading = true
 
         loadTask = Task { [weak self] in
             var showedNames = false
             do {
                 if bulk {
-                    let names = try await Task.detached(priority: .userInitiated) {
-                        try DirectoryLister.names(at: url, includeHidden: hidden)
+                    let firstPaint = try await Task.detached(priority: .userInitiated) {
+                        try DirectoryLister.firstPaint(at: url, includeHidden: hidden)
                     }.value
-                    let firstPaint = FileSort.sortedForFirstPaint(names)
-                    guard let self, self.applyListing(firstPaint, tabID: tabID) else { return }
+                    guard let self,
+                          self.applyListing(firstPaint, tabID: tabID, orderedBy: key, ascending: ascending) else {
+                        return
+                    }
                     showedNames = true
                     self.isLoading = false
                     self.startWatching()
                 }
 
                 let listed = try await Task.detached(priority: .userInitiated) {
-                    try DirectoryLister.items(at: url, includeHidden: hidden)
+                    let items = try DirectoryLister.items(at: url, includeHidden: hidden)
+                    if key == .name, ascending { return items }
+                    return FileSort.sorted(items, by: key, ascending: ascending)
                 }.value
-                guard let self, self.applyListing(listed, tabID: tabID) else { return }
+                guard let self,
+                      self.applyListing(listed, tabID: tabID, orderedBy: key, ascending: ascending) else {
+                    return
+                }
                 self.isLoading = false
                 self.errorMessage = nil
 
@@ -556,11 +736,16 @@ final class AppModel {
         }
     }
 
-    private func applyListing(_ listed: [FileItem], tabID: UUID) -> Bool {
+    private func applyListing(
+        _ listed: [FileItem],
+        tabID: UUID,
+        orderedBy key: FileSortKey,
+        ascending: Bool
+    ) -> Bool {
         guard !Task.isCancelled, activeTabID == tabID else { return false }
-        // Both readers already return folders-first, name-ascending order;
-        // sorting 100k names again costs more than the listing itself.
-        if sortKey == .name, sortAscending {
+        // The background phase already sorted for the captured sort setting.
+        // Only re-sort on the main actor if the user changed it while loading.
+        if sortKey == key, sortAscending == ascending {
             items = listed
         } else {
             items = FileSort.sorted(listed, by: sortKey, ascending: sortAscending)
@@ -627,7 +812,7 @@ final class AppModel {
         currentURL = target
         currentScrollRow = 0
         pendingScrollRow = 0
-        searchText = ""
+        resetSearchForNavigation()
         selectedTag = nil
         history = Array(history.prefix(historyIndex + 1))
         history.append(target)
@@ -695,7 +880,7 @@ final class AppModel {
         currentURL = history[historyIndex]
         currentScrollRow = 0
         pendingScrollRow = 0
-        searchText = ""
+        resetSearchForNavigation()
         selectedTag = nil
         sidebarSelection = SidebarLocation.match(currentURL)?.id
         selection.removeAll()
@@ -722,10 +907,14 @@ final class AppModel {
         let url = currentURL
         let hidden = includeHidden
         let tabID = activeTabID
+        let key = sortKey
+        let ascending = sortAscending
         loadTask = Task { [weak self] in
             do {
                 let listed = try await Task.detached(priority: .userInitiated) {
-                    try DirectoryLister.items(at: url, includeHidden: hidden)
+                    let items = try DirectoryLister.items(at: url, includeHidden: hidden)
+                    if key == .name, ascending { return items }
+                    return FileSort.sorted(items, by: key, ascending: ascending)
                 }.value
                 guard let self, self.activeTabID == tabID, self.currentURL == url else { return }
                 let oldTags = Dictionary(self.items.map { ($0.id, $0.tags) }, uniquingKeysWith: { first, _ in first })
@@ -733,7 +922,7 @@ final class AppModel {
                     guard item.tags.isEmpty, let tags = oldTags[item.id], !tags.isEmpty else { return item }
                     return item.withTags(tags)
                 }
-                _ = self.applyListing(merged, tabID: tabID)
+                _ = self.applyListing(merged, tabID: tabID, orderedBy: key, ascending: ascending)
                 self.errorMessage = nil
             } catch {
                 // A refresh failure keeps the current rows.

@@ -76,7 +76,7 @@ extension AppModel {
                     try FileRenamer.perform(plan)
                 }.value
                 self.pendingSelection = plan.destination
-                self.registerRenameUndo(plan)
+                self.recordUndo(.rename(plan))
                 self.reload()
             } catch {
                 self.showRenameError(error)
@@ -85,7 +85,7 @@ extension AppModel {
         }
     }
 
-    private func undoRename(_ plan: RenamePlan) {
+    func undoRenameAction(_ plan: RenamePlan, action: FileUndoAction) {
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -93,30 +93,34 @@ extension AppModel {
                     try FileRenamer.undo(plan)
                 }.value
                 self.pendingSelection = plan.source
-                self.registerRenameUndo(
-                    RenamePlan(
-                        source: plan.destination,
-                        destination: plan.source,
-                        changesExtension: plan.changesExtension,
-                        isCaseOnly: plan.isCaseOnly
-                    )
-                )
+                self.pushRedoAction(action)
                 self.reload()
             } catch {
+                self.pushUndoAction(action)
                 self.showRenameError(error)
                 self.reload()
             }
+            self.endFileUndoAction()
         }
     }
 
-    private func registerRenameUndo(_ plan: RenamePlan) {
-        guard let manager = undoManager else { return }
-        manager.registerUndo(withTarget: self) { model in
-            Task { @MainActor in
-                model.undoRename(plan)
+    func redoRenameAction(_ plan: RenamePlan, action: FileUndoAction) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try FileRenamer.perform(plan)
+                }.value
+                self.pendingSelection = plan.destination
+                self.pushUndoAction(action)
+                self.reload()
+            } catch {
+                self.pushRedoAction(action)
+                self.showRenameError(error)
+                self.reload()
             }
+            self.endFileUndoAction()
         }
-        manager.setActionName(String(localized: "Rename"))
     }
 
     private func showRenameError(_ error: Error) {
@@ -164,12 +168,11 @@ extension AppModel {
         mutationTask?.cancel()
     }
 
-    var undoManager: UndoManager? {
-        (NSApp.keyWindow ?? NSApp.mainWindow)?.undoManager
-    }
-
-    func restoreTrash(_ records: [TrashRecord]) {
-        guard !records.isEmpty, mutation == nil else { return }
+    func undoTrashAction(_ records: [TrashRecord]) {
+        guard !records.isEmpty else {
+            endFileUndoAction()
+            return
+        }
         let cancellation = MutationCancellation()
         mutationCancellation = cancellation
         mutation = MutationProgress(
@@ -179,25 +182,89 @@ extension AppModel {
         )
 
         mutationTask = Task { [weak self] in
+            var restored: [TrashRecord] = []
+            var notRestored: [TrashRecord] = []
             var failures: [String] = []
             for (index, record) in records.enumerated() {
-                if cancellation.isCancelled || Task.isCancelled { break }
+                if cancellation.isCancelled || Task.isCancelled {
+                    notRestored.append(contentsOf: records[index...])
+                    break
+                }
                 do {
                     try await Task.detached(priority: .userInitiated) {
                         try FileMutations.restore(record)
                     }.value
+                    restored.append(record)
                 } catch {
+                    notRestored.append(record)
                     failures.append("\(record.originalURL.lastPathComponent): \(error.localizedDescription)")
                 }
                 self?.advanceMutation(to: index + 1)
             }
-            self?.finishMutation(
-                failureTitle: String(localized: "Some Items Weren’t Put Back"),
-                records: [],
-                failures: failures,
-                cancelled: cancellation.isCancelled,
-                registerUndo: false
-            )
+            guard let self else { return }
+            self.mutationTask = nil
+            self.mutationCancellation = nil
+            self.mutation = nil
+            if !restored.isEmpty { self.pushRedoAction(.trash(restored)) }
+            if !notRestored.isEmpty { self.pushUndoAction(.trash(notRestored)) }
+            if !failures.isEmpty {
+                self.showFailures(
+                    title: String(localized: "Some Items Weren’t Put Back"),
+                    failures: failures
+                )
+            }
+            self.endFileUndoAction()
+            self.reload()
+        }
+    }
+
+    func redoTrashAction(_ records: [TrashRecord]) {
+        guard !records.isEmpty else {
+            endFileUndoAction()
+            return
+        }
+        let cancellation = MutationCancellation()
+        mutationCancellation = cancellation
+        mutation = MutationProgress(
+            title: String(localized: "Moving to Trash…"),
+            completed: 0,
+            total: records.count
+        )
+
+        mutationTask = Task { [weak self] in
+            var moved: [TrashRecord] = []
+            var notMoved: [TrashRecord] = []
+            var failures: [String] = []
+            for (index, record) in records.enumerated() {
+                if cancellation.isCancelled || Task.isCancelled {
+                    notMoved.append(contentsOf: records[index...])
+                    break
+                }
+                do {
+                    let movedRecord = try await Task.detached(priority: .userInitiated) {
+                        try FileMutations.trash(record.originalURL)
+                    }.value
+                    moved.append(movedRecord)
+                } catch {
+                    notMoved.append(record)
+                    failures.append("\(record.originalURL.lastPathComponent): \(error.localizedDescription)")
+                }
+                self?.advanceMutation(to: index + 1)
+            }
+            guard let self else { return }
+            self.mutationTask = nil
+            self.mutationCancellation = nil
+            self.mutation = nil
+            if !moved.isEmpty { self.pushUndoAction(.trash(moved)) }
+            if !notMoved.isEmpty { self.pushRedoAction(.trash(notMoved)) }
+            if !failures.isEmpty {
+                self.showFailures(
+                    title: String(localized: "Some Items Weren’t Removed"),
+                    failures: failures
+                )
+            }
+            self.endFileUndoAction()
+            self.reload()
         }
     }
 
@@ -285,22 +352,12 @@ extension AppModel {
         mutation = nil
 
         if registerUndo, !records.isEmpty {
-            registerTrashUndo(records)
+            recordUndo(.trash(records))
         }
         if !failures.isEmpty {
             showFailures(title: failureTitle, failures: failures)
         }
         reload()
-    }
-
-    private func registerTrashUndo(_ records: [TrashRecord]) {
-        guard let manager = undoManager else { return }
-        manager.registerUndo(withTarget: self) { model in
-            Task { @MainActor in
-                model.restoreTrash(records)
-            }
-        }
-        manager.setActionName(String(localized: "Move to Trash"))
     }
 
     // MARK: - Confirmation

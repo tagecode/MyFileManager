@@ -52,5 +52,19 @@ struct SearchField: NSViewRepresentable {
         @objc func submit(_ sender: NSSearchField) {
             parent.text = sender.stringValue
         }
+
+        func control(
+            _ control: NSControl,
+            textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else {
+                return false
+            }
+            guard !parent.text.isEmpty else { return false }
+            (control as? NSSearchField)?.stringValue = ""
+            parent.text = ""
+            return true
+        }
     }
 }

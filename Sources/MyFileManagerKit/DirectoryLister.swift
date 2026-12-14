@@ -50,6 +50,17 @@ public enum DirectoryLister {
             .map { $0.isSymbolicLink ? resolvingSymlink($0) : $0 }
     }
 
+    /// The rows shown for the first paint. Large folders skip the localized
+    /// sort here and show the filesystem order until the sorted full listing
+    /// replaces them; sorting 100k collated names costs more than the read.
+    public static let firstPaintSortLimit = 2_000
+
+    public static func firstPaint(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
+        let names = try names(at: url, includeHidden: includeHidden)
+        guard names.count <= firstPaintSortLimit else { return names }
+        return FileSort.sortedForFirstPaint(names)
+    }
+
     public static func items(at url: URL, includeHidden: Bool = false) throws -> [FileItem] {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {

@@ -18,7 +18,9 @@ final class PaneState {
     var history: [URL]
     var historyIndex: Int
     var searchText = ""
+    var filteredSearchText = ""
     var selectedTag: String?
+    @ObservationIgnored var searchReturnScrollRow: Int?
     @ObservationIgnored var currentScrollRow = 0
     @ObservationIgnored var pendingScrollRow: Int?
 

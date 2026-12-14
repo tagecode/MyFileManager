@@ -106,6 +106,14 @@ extension AppModel {
     ) {
         guard mutation == nil, !urls.isEmpty else { return }
 
+        if style == .copy {
+            Task { [weak self] in
+                await TransferCenter.shared.enqueueResolved(urls, to: directory)
+                _ = self
+            }
+            return
+        }
+
         let cancellation = MutationCancellation()
         mutationCancellation = cancellation
         mutation = MutationProgress(title: transferTitle(for: style), completed: 0, total: urls.count)

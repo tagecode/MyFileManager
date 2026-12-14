@@ -54,7 +54,7 @@ final class WorkspaceModel {
             activeModel.moveSelection(to: destination)
         } else {
             let sources = activeModel.selectedItems.map(\.id)
-            Task { await TransferCenter.shared.enqueue(sources, to: destination) }
+            Task { await TransferCenter.shared.enqueueResolved(sources, to: destination) }
         }
     }
 }

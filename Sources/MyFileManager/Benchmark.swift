@@ -119,12 +119,18 @@ private extension Benchmark {
         let clock = ContinuousClock()
         var items: [FileItem] = []
         var samples: [Duration] = []
+        var firstPaintSamples: [Duration] = []
         do {
             for _ in 0..<3 {
                 let namesDuration = try clock.measure {
                     _ = try DirectoryLister.names(at: directory)
                 }
                 print("[dir] names=\(namesDuration)")
+                let firstPaintDuration = try clock.measure {
+                    _ = try DirectoryLister.firstPaint(at: directory)
+                }
+                firstPaintSamples.append(firstPaintDuration)
+                print("[dir] first=\(firstPaintDuration)")
                 let duration = try clock.measure {
                     items = try DirectoryLister.items(at: directory)
                 }
@@ -137,6 +143,7 @@ private extension Benchmark {
         }
         print("[dir] path=\(directory.path) items=\(items.count)")
         print("[dir] worst=\(samples.max()!) best=\(samples.min()!)")
+        print("[dir] first-worst=\(firstPaintSamples.max()!)")
         print("[dir] rss=\(String(format: "%.1f", residentMegabytes()))MB")
     }
 

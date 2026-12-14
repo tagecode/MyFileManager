@@ -133,3 +133,114 @@ final class TransferQueueTests: XCTestCase {
         return await queue.snapshot()
     }
 }
+
+final class TransferRecoveryTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mfm-recovery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testJournalRoundTripsJobs() throws {
+        let job = TransferJob(
+            source: root.appendingPathComponent("source.txt"),
+            destinationDirectory: root.appendingPathComponent("out", isDirectory: true),
+            policy: .replace,
+            backupReplaced: true
+        )
+        let journal = TransferQueueJournal()
+        let url = root.appendingPathComponent("queue.json")
+
+        try journal.save([job], to: url)
+        let loaded = try journal.load(from: url)
+
+        XCTAssertEqual(loaded, [job])
+    }
+
+    func testRestoreParksUnfinishedJobsAsPaused() async {
+        let queue = TransferQueue()
+        let queued = TransferJob(
+            source: root.appendingPathComponent("a.txt"),
+            destinationDirectory: root
+        )
+        var running = queued
+        running.state = .running
+
+        await queue.restore([queued, running])
+
+        let jobs = await queue.snapshot()
+        XCTAssertEqual(jobs.map(\.state), [.paused, .paused])
+        let isPaused = await queue.isPaused()
+        XCTAssertTrue(isPaused)
+    }
+
+    func testRetryRunsAFailedJobAgain() async throws {
+        let target = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("later.txt")
+        let queue = TransferQueue()
+        let ids = await queue.enqueue([source], to: target)
+        await queue.start()
+
+        var jobs = await queue.snapshot()
+        for _ in 0..<100 where jobs.first?.state == .queued || jobs.first?.state == .running {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            jobs = await queue.snapshot()
+        }
+        guard case .failed = jobs.first?.state else {
+            return XCTFail("expected the missing source to fail, got \(jobs.first?.state as Any)")
+        }
+
+        try Data("recovered".utf8).write(to: source)
+        await queue.retry(ids[0])
+        jobs = await queue.snapshot()
+        for _ in 0..<100 where jobs.first?.state != .completed {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            jobs = await queue.snapshot()
+        }
+
+        XCTAssertEqual(jobs.first?.state, .completed)
+        XCTAssertEqual(
+            try String(contentsOf: target.appendingPathComponent("later.txt"), encoding: .utf8),
+            "recovered"
+        )
+    }
+
+    func testConflictResolutionMapsReplacementChoices() throws {
+        let sourceDirectory = root.appendingPathComponent("src", isDirectory: true)
+        let destinationDirectory = root.appendingPathComponent("dst", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+        let source = sourceDirectory.appendingPathComponent("design.pdf")
+        let destination = destinationDirectory.appendingPathComponent("design.pdf")
+        try Data("new".utf8).write(to: source)
+        try Data("old".utf8).write(to: destination)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 2000)],
+            ofItemAtPath: source.path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1000)],
+            ofItemAtPath: destination.path
+        )
+
+        var conflict = try XCTUnwrap(
+            ConflictDetector.conflicts(for: [source], in: destinationDirectory).first
+        )
+        XCTAssertEqual(conflict.destination, destination)
+        conflict.choice = .replaceOlder
+        XCTAssertEqual(conflict.transferPolicy(), .replace)
+
+        conflict.choice = .replaceNewer
+        XCTAssertEqual(conflict.transferPolicy(), .skip)
+
+        conflict.choice = .skip
+        XCTAssertEqual(conflict.transferPolicy(), .skip)
+    }
+}

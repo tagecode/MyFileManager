@@ -50,10 +50,12 @@ struct MyFileManagerApp: App {
     @CommandsBuilder
     private var appCommands: some Commands {
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { model.performUndo() }
+            Button(model.undoMenuTitle) { model.performUndo() }
                 .keyboardShortcut("z")
-            Button("Redo") { model.performRedo() }
+                .disabled(!model.canUndo)
+            Button(model.redoMenuTitle) { model.performRedo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!model.canRedo)
         }
 
         CommandGroup(replacing: .newItem) {

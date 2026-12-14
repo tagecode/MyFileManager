@@ -10,6 +10,10 @@ struct TransferQueueView: View {
                 Text("Transfer Queue")
                     .font(.headline)
                 Spacer()
+                if center.hasRetryableJobs {
+                    Button("Retry Failed") { center.retryFailed() }
+                        .accessibilityIdentifier("retryFailedTransfers")
+                }
                 if center.isPaused {
                     Button("Resume") { center.resume() }
                         .accessibilityIdentifier("resumeTransfers")
@@ -31,9 +35,11 @@ struct TransferQueueView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(center.jobs) { job in
-                            TransferJobRow(job: job) {
-                                center.cancel(job.id)
-                            }
+                            TransferJobRow(
+                                job: job,
+                                cancel: { center.cancel(job.id) },
+                                retry: { center.retry(job.id) }
+                            )
                             Divider()
                         }
                     }
@@ -48,6 +54,7 @@ struct TransferQueueView: View {
 private struct TransferJobRow: View {
     let job: TransferJob
     let cancel: () -> Void
+    let retry: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -59,6 +66,12 @@ private struct TransferJobRow: View {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if canRetry {
+                    Button("Retry", action: retry)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("retryTransfer")
+                        .accessibilityLabel("Retry")
+                }
                 if !isFinished {
                     Button("Cancel", action: cancel)
                         .buttonStyle(.bordered)
@@ -84,6 +97,13 @@ private struct TransferJobRow: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
+    }
+
+    private var canRetry: Bool {
+        switch job.state {
+        case .failed, .cancelled: return true
+        default: return false
+        }
     }
 
     private var isFinished: Bool {

@@ -159,6 +159,7 @@ private struct BrowserColumn: View {
                 .overlay(alignment: .bottom) { Divider() }
                 .simultaneousGesture(TapGesture().onEnded { onActivate() })
             FileListPane(model: model, onActivate: onActivate, onSwitchPane: onSwitchPane)
+            BrowserStatusBar(model: model)
         }
         .task { model.reload() }
         .onChange(of: model.selection) { _, _ in onActivate() }
@@ -168,6 +169,45 @@ private struct BrowserColumn: View {
                 .strokeBorder(isActive ? Color.accentColor : .clear, lineWidth: 2)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+private struct BrowserStatusBar: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let shown = model.visibleItems
+        let selected = model.selectedItems
+        HStack(spacing: 12) {
+            if model.isSearching {
+                Text(verbatim: String(
+                    format: String(localized: "Filtered %lld of %lld"),
+                    shown.count,
+                    model.items.count
+                ))
+            } else {
+                Text(verbatim: model.items.isEmpty ? "" : L10n.items(model.items.count))
+            }
+
+            Spacer(minLength: 8)
+
+            if !selected.isEmpty {
+                Text(verbatim: String(
+                    format: String(localized: "%lld selected"),
+                    selected.count
+                ))
+                let total = selected.compactMap(\.size).reduce(0, +)
+                if total > 0 {
+                    Text(verbatim: ByteCountFormatter.string(fromByteCount: total, countStyle: .file))
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: 26)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

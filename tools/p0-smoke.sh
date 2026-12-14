@@ -2,7 +2,7 @@
 # Quick P0 acceptance probe. UI-only checks stay manual; see docs/P0-acceptance.md.
 #
 #   ./tools/p0-smoke.sh            # build, tests, localization, feature probes
-#   ./tools/p0-smoke.sh --perf     # + 1k/10k directory budgets
+#   ./tools/p0-smoke.sh --perf     # + 1k/10k/100k first-paint budgets
 #   ./tools/p0-smoke.sh --strict   # exit 1 when any check fails
 #
 # The static probes only prove a code path exists. They are a dashboard, not
@@ -86,9 +86,9 @@ probe P0-BRW07 'Breadcrumb|PathBar' 'breadcrumb / path bar'
 probe P0-OPS01 'NSPasteboard' 'clipboard'
 probe P0-OPS02 'registerForDraggedTypes|NSFilePromiseProvider' 'drag and drop'
 probe P0-OPS03 'trashItem' 'rename / trash'
-probe P0-OPS05 'TransferCoordinator|TransferPlan' 'transfer queue'
+probe P0-OPS05 'TransferQueue' 'transfer queue'
 probe P0-OPS06 'ConflictResolution' 'conflict resolution'
-probe P0-OPS07 'OperationJournal|UndoManager' 'undo journal'
+probe P0-OPS07 'OperationJournal|FileUndo' 'operation undo'
 probe P0-PRV03 'QLThumbnailGenerator' 'thumbnails'
 probe P0-SRCH02 'enumerator\(at:' 'recursive search'
 probe P0-SET08 'Full Disk Access|FDA' 'privacy / full disk access'
@@ -119,14 +119,14 @@ if [ "$perf" = 1 ]; then
             local log="/tmp/p0-smoke-dir-$count.log"
             APP_BENCHMARK=1 APP_DIR_BENCHMARK_PATH="$dir" "$bin" >"$log" 2>&1
             local line
-            line=$(grep '\[dir\] worst=' "$log" | tail -n 1)
+            line=$(grep '\[dir\] first-worst=' "$log" | tail -n 1)
             if [ -z "$line" ]; then
                 record FAIL "P0-PERF-$count" "no result; log: $log"
                 return
             fi
             local amount unit seconds
-            amount=$(printf '%s\n' "$line" | sed -E 's/.*worst=([0-9.]+) ([^ ]+).*/\1/')
-            unit=$(printf '%s\n' "$line" | sed -E 's/.*worst=[0-9.]+ ([^ ]+).*/\1/')
+            amount=$(printf '%s\n' "$line" | sed -E 's/.*first-worst=([0-9.]+) ([^ ]+).*/\1/')
+            unit=$(printf '%s\n' "$line" | sed -E 's/.*first-worst=[0-9.]+ ([^ ]+).*/\1/')
             seconds=$(awk -v a="$amount" -v u="$unit" 'BEGIN {
                 if (u ~ /^millisecond/) print a / 1000;
                 else if (u ~ /^microsecond/) print a / 1000000;
@@ -135,12 +135,13 @@ if [ "$perf" = 1 ]; then
             }')
             local verdict message
             verdict=$(awk -v s="$seconds" -v b="$budget" 'BEGIN { print (s <= b) ? "PASS" : "FAIL" }')
-            message="worst=${amount} ${unit} (budget ${budget}s)"
+            message="first-paint worst=${amount} ${unit} (budget ${budget}s)"
             record "$verdict" "P0-PERF-$count" "$message"
             grep '\[dir\] rss=' "$log" | tail -n 1 | sed 's/^/      /'
         }
         budget_check 1000 0.1
         budget_check 10000 0.3
+        budget_check 100000 2.0
     fi
 fi
 

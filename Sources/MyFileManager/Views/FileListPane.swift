@@ -36,7 +36,7 @@ struct FileListPane: View {
                     ContentUnavailableView {
                         Label("No Matches", systemImage: "magnifyingglass")
                     } description: {
-                        Text(verbatim: String(localized: "No items named “\(model.searchText)”"))
+                        Text(verbatim: String(localized: "No items named “\(model.effectiveSearchText)”"))
                     } actions: {
                         Button("Clear Search") { model.clearSearch() }
                     }

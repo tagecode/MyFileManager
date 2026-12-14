@@ -1,13 +1,13 @@
 import Foundation
 
 /// What to do when the destination already exists.
-public enum TransferConflictPolicy: String, Sendable, CaseIterable {
+public enum TransferConflictPolicy: String, Sendable, CaseIterable, Codable {
     case skip
     case replace
     case keepBoth
 }
 
-public struct TransferProgress: Sendable, Equatable {
+public struct TransferProgress: Sendable, Equatable, Codable {
     public var bytesCopied: Int64
     public var totalBytes: Int64
     public var filesCopied: Int
@@ -179,8 +179,8 @@ public struct TransferEngine: Sendable {
     }
 }
 
-public struct TransferJob: Identifiable, Sendable, Equatable {
-    public enum State: Equatable, Sendable {
+public struct TransferJob: Identifiable, Sendable, Equatable, Codable {
+    public enum State: Equatable, Sendable, Codable {
         case queued
         case running
         case paused
@@ -193,6 +193,7 @@ public struct TransferJob: Identifiable, Sendable, Equatable {
     public let source: URL
     public let destinationDirectory: URL
     public let policy: TransferConflictPolicy
+    public let backupReplaced: Bool
     public var state: State
     public var progress: TransferProgress
     public var destination: URL?
@@ -201,12 +202,14 @@ public struct TransferJob: Identifiable, Sendable, Equatable {
         id: UUID = UUID(),
         source: URL,
         destinationDirectory: URL,
-        policy: TransferConflictPolicy = .keepBoth
+        policy: TransferConflictPolicy = .keepBoth,
+        backupReplaced: Bool = false
     ) {
         self.id = id
         self.source = source
         self.destinationDirectory = destinationDirectory
         self.policy = policy
+        self.backupReplaced = backupReplaced
         state = .queued
         progress = TransferProgress(
             bytesCopied: 0,
@@ -219,11 +222,28 @@ public struct TransferJob: Identifiable, Sendable, Equatable {
     }
 }
 
+/// Encodes the queue so unfinished jobs survive an app relaunch.
+public struct TransferQueueJournal: Sendable {
+    public init() {}
+
+    public func save(_ jobs: [TransferJob], to url: URL) throws {
+        let data = try JSONEncoder().encode(jobs)
+        try data.write(to: url, options: .atomic)
+    }
+
+    public func load(from url: URL) throws -> [TransferJob] {
+        let data = try Data(contentsOf: url)
+        return try JSONDecoder().decode([TransferJob].self, from: data)
+    }
+}
+
 /// Sequential transfer queue. Pause takes effect between files; the file in
 /// flight is allowed to finish so no partial destination is left behind.
 public actor TransferQueue {
     public private(set) var jobs: [TransferJob] = []
     private var worker: Task<Void, Never>?
+    private var currentTask: Task<URL?, Error>?
+    private var currentJobID: UUID?
     private var paused = false
 
     public init() {}
@@ -234,8 +254,29 @@ public actor TransferQueue {
         to directory: URL,
         policy: TransferConflictPolicy = .keepBoth
     ) -> [UUID] {
-        let newJobs = sources.map {
-            TransferJob(source: $0, destinationDirectory: directory, policy: policy)
+        enqueue(
+            sources,
+            to: directory,
+            policies: Array(repeating: policy, count: sources.count),
+            backupReplaced: false
+        )
+    }
+
+    @discardableResult
+    public func enqueue(
+        _ sources: [URL],
+        to directory: URL,
+        policies: [TransferConflictPolicy],
+        backupReplaced: Bool = false
+    ) -> [UUID] {
+        let newJobs = sources.enumerated().map { index, source in
+            let policy = index < policies.count ? policies[index] : .keepBoth
+            return TransferJob(
+                source: source,
+                destinationDirectory: directory,
+                policy: policy,
+                backupReplaced: backupReplaced
+            )
         }
         jobs.append(contentsOf: newJobs)
         return newJobs.map(\.id)
@@ -271,7 +312,9 @@ public actor TransferQueue {
             jobs[index].state = .cancelled
         case .running:
             jobs[index].state = .cancelled
-            worker?.cancel()
+            if currentJobID == id {
+                currentTask?.cancel()
+            }
         case .completed, .failed, .cancelled:
             break
         }
@@ -281,7 +324,48 @@ public actor TransferQueue {
         for index in jobs.indices where jobs[index].state != .completed {
             jobs[index].state = .cancelled
         }
-        worker?.cancel()
+        currentTask?.cancel()
+    }
+
+    /// Reset a failed or cancelled job so the queue can try it again.
+    public func retry(_ id: UUID) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        switch jobs[index].state {
+        case .failed, .cancelled:
+            jobs[index].state = paused ? .paused : .queued
+            jobs[index].progress = TransferProgress(
+                bytesCopied: 0,
+                totalBytes: 0,
+                filesCopied: 0,
+                filesTotal: 1,
+                bytesPerSecond: 0,
+                estimatedRemaining: nil
+            )
+            jobs[index].destination = nil
+            if !paused { start() }
+        default:
+            break
+        }
+    }
+
+    /// Reload a journal without auto-running it. Work that was in flight is
+    /// parked as paused so the user can decide when to resume it.
+    public func restore(_ saved: [TransferJob]) {
+        var restored = saved
+        var hasPending = false
+        for index in restored.indices {
+            switch restored[index].state {
+            case .queued, .running:
+                restored[index].state = .paused
+                hasPending = true
+            case .paused:
+                hasPending = true
+            case .completed, .failed, .cancelled:
+                break
+            }
+        }
+        jobs = restored
+        paused = hasPending
     }
 
     public func snapshot() -> [TransferJob] { jobs }
@@ -289,32 +373,68 @@ public actor TransferQueue {
     public func isPaused() -> Bool { paused }
 
     private func run() async {
-        defer { worker = nil }
+        defer {
+            worker = nil
+            currentTask = nil
+            currentJobID = nil
+        }
         while !paused, !Task.isCancelled {
             guard let index = jobs.firstIndex(where: { $0.state == .queued }) else { break }
             jobs[index].state = .running
             let job = jobs[index]
-            do {
-                let destination = try await TransferEngine().copy(
+            let task = Task {
+                if job.backupReplaced, job.policy == .replace {
+                    try transferReplacedItemToTrash(for: job)
+                }
+                return try await TransferEngine().copy(
                     from: job.source,
                     to: job.destinationDirectory.appendingPathComponent(job.source.lastPathComponent),
                     policy: job.policy
                 ) { [weak self] progress in
                     Task { await self?.update(id: job.id, progress: progress) }
                 }
-                if jobs[index].state == .cancelled {
-                    continue
+            }
+            currentTask = task
+            currentJobID = job.id
+            do {
+                let destination = try await task.value
+                if let currentIndex = jobs.firstIndex(where: { $0.id == job.id }) {
+                    // Cancellation may arrive after the final move succeeded.
+                    // Report the truth: the copy exists and is complete.
+                    jobs[currentIndex].destination = destination
+                    jobs[currentIndex].state = .completed
                 }
-                jobs[index].destination = destination
-                jobs[index].state = .completed
             } catch TransferError.diskFull {
-                jobs[index].state = .failed(String(localized: "Not enough disk space"))
+                if let currentIndex = jobs.firstIndex(where: { $0.id == job.id }) {
+                    jobs[currentIndex].state = .failed(String(localized: "Not enough disk space"))
+                }
                 paused = true
             } catch is CancellationError {
-                jobs[index].state = .cancelled
+                if let currentIndex = jobs.firstIndex(where: { $0.id == job.id }),
+                   jobs[currentIndex].state == .running {
+                    jobs[currentIndex].state = .cancelled
+                }
             } catch {
-                jobs[index].state = .failed(error.localizedDescription)
+                if let currentIndex = jobs.firstIndex(where: { $0.id == job.id }),
+                   jobs[currentIndex].state != .cancelled {
+                    jobs[currentIndex].state = .failed(error.localizedDescription)
+                }
             }
+            currentTask = nil
+            currentJobID = nil
+        }
+    }
+
+    private func transferReplacedItemToTrash(for job: TransferJob) throws {
+        let target = job.destinationDirectory.appendingPathComponent(job.source.lastPathComponent)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: target.path) else { return }
+        do {
+            try fm.trashItem(at: target, resultingItemURL: nil)
+        } catch {
+            throw TransferError.copyFailed(
+                String(localized: "Couldn’t move “\(target.lastPathComponent)” to the Trash: \(error.localizedDescription)")
+            )
         }
     }
 
