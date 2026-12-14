@@ -7,6 +7,7 @@ struct MyFileManagerApp: App {
     @State private var workspace = WorkspaceModel()
     private var model: AppModel { workspace.activeModel }
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
+    @AppStorage("preview.showThumbnails") private var showThumbnails = true
 
     var body: some Scene {
         Window("MyFileManager", id: "main") {
@@ -193,12 +194,25 @@ struct MyFileManagerApp: App {
             .disabled(model.visibleItems.isEmpty || model.mutation != nil)
         }
 
+        CommandGroup(after: .toolbar) {
+            Toggle("Show Thumbnails", isOn: $showThumbnails)
+        }
+
         CommandGroup(after: .pasteboard) {
             Divider()
             Button("Find") {
                 model.focusSearch()
             }
             .keyboardShortcut("f")
+
+            Button("Search Current Folder") {
+                model.searchScope = .folder
+                model.focusSearch()
+            }
+            Button("Search Folder and Subfolders") {
+                model.searchScope = .subtrees
+                model.focusSearch()
+            }
         }
 
         CommandGroup(after: .windowList) {

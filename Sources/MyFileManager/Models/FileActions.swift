@@ -77,6 +77,7 @@ extension AppModel {
                 }.value
                 self.pendingSelection = plan.destination
                 self.recordUndo(.rename(plan))
+                self.logOperation("rename \(plan.source.lastPathComponent) -> \(plan.destination.lastPathComponent)")
                 self.reload()
             } catch {
                 self.showRenameError(error)
@@ -297,7 +298,8 @@ extension AppModel {
                 records: records,
                 failures: failures,
                 cancelled: cancellation.isCancelled,
-                registerUndo: true
+                registerUndo: true,
+                completionLog: records.isEmpty ? nil : "trash \(records.count) item(s)"
             )
         }
     }
@@ -324,12 +326,14 @@ extension AppModel {
                 }
                 self?.advanceMutation(to: index + 1)
             }
+            let removed = items.count - failures.count
             self?.finishMutation(
                 failureTitle: String(localized: "Some Items Weren’t Removed"),
                 records: [],
                 failures: failures,
                 cancelled: cancellation.isCancelled,
-                registerUndo: false
+                registerUndo: false,
+                completionLog: removed > 0 ? "delete \(removed) item(s)" : nil
             )
         }
     }
@@ -345,7 +349,8 @@ extension AppModel {
         records: [TrashRecord],
         failures: [String],
         cancelled: Bool,
-        registerUndo: Bool
+        registerUndo: Bool,
+        completionLog: String? = nil
     ) {
         mutationTask = nil
         mutationCancellation = nil
@@ -353,6 +358,9 @@ extension AppModel {
 
         if registerUndo, !records.isEmpty {
             recordUndo(.trash(records))
+        }
+        if let completionLog {
+            logOperation(completionLog)
         }
         if !failures.isEmpty {
             showFailures(title: failureTitle, failures: failures)

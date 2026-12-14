@@ -18,6 +18,8 @@ struct FileTableView: NSViewRepresentable {
     let onRenameUnavailable: () -> Void
     let onDrop: ([URL], FileItem?, Bool) -> Void
     let hiddenColumns: Set<String>
+    let showsThumbnails: Bool
+    let searchRootURL: URL?
     let onActivate: () -> Void
     let onSwitchPane: () -> Void
     let folderSizes: [URL: Int64]
@@ -60,11 +62,13 @@ struct FileTableView: NSViewRepresentable {
         }
 
         addColumn(to: table, id: "name", title: String(localized: "Name"), width: 250, minWidth: 170, alignment: .left)
+        addColumn(to: table, id: "location", title: String(localized: "Location"), width: 140, minWidth: 80, alignment: .left)
         addColumn(to: table, id: "size", title: String(localized: "Size"), width: 64, minWidth: 56, alignment: .right)
         addColumn(to: table, id: "modified", title: String(localized: "Date Modified"), width: 112, minWidth: 100, alignment: .left)
         addColumn(to: table, id: "kind", title: String(localized: "Kind"), width: 90, minWidth: 76, alignment: .left)
         addColumn(to: table, id: "tags", title: String(localized: "Tags"), width: 96, minWidth: 80, alignment: .left)
         table.tableColumns.first?.isEditable = true
+        table.tableColumns.first { $0.identifier.rawValue == "location" }?.isHidden = searchRootURL == nil
         table.autosaveName = "FileListColumns2"
         table.autosaveTableColumns = true
 
@@ -105,11 +109,41 @@ struct FileTableView: NSViewRepresentable {
             }
         }
         table.beginUpdates()
-        for column in table.tableColumns where column.identifier.rawValue != "name" {
-            column.isHidden = hiddenColumns.contains(column.identifier.rawValue)
+        for column in table.tableColumns {
+            let id = column.identifier.rawValue
+            let hidden: Bool
+            if id == "name" {
+                hidden = false
+            } else if id == "location" {
+                hidden = searchRootURL == nil
+            } else {
+                hidden = hiddenColumns.contains(id)
+            }
+            column.isHidden = hidden
         }
         table.endUpdates()
         table.headerView?.needsDisplay = true
+
+        if coordinator.lastShowsThumbnails != showsThumbnails {
+            coordinator.lastShowsThumbnails = showsThumbnails
+            let rows = table.rows(in: table.visibleRect)
+            if rows.length > 0, let nameIndex = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == "name" }) {
+                table.reloadData(
+                    forRowIndexes: IndexSet(integersIn: rows.lowerBound..<rows.upperBound),
+                    columnIndexes: IndexSet(integer: nameIndex)
+                )
+            }
+        }
+        if coordinator.lastSearchRootURL != searchRootURL {
+            coordinator.lastSearchRootURL = searchRootURL
+            let rows = table.rows(in: table.visibleRect)
+            if rows.length > 0, let locationIndex = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == "location" }) {
+                table.reloadData(
+                    forRowIndexes: IndexSet(integersIn: rows.lowerBound..<rows.upperBound),
+                    columnIndexes: IndexSet(integer: locationIndex)
+                )
+            }
+        }
         if coordinator.items != items {
             let shrank = items.count < coordinator.items.count
             coordinator.items = items
@@ -124,6 +158,7 @@ struct FileTableView: NSViewRepresentable {
             if coordinator.anchorRow > 0 {
                 coordinator.scroll(to: coordinator.anchorRow)
             }
+            coordinator.updateThumbnailVisibility()
         }
         coordinator.applySelection(selection)
         if coordinator.lastRenameToken != renameToken {
@@ -160,6 +195,9 @@ struct FileTableView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
         var parent: FileTableView
         var items: [FileItem] = []
+        var lastShowsThumbnails: Bool
+        var lastSearchRootURL: URL?
+        private var visibleThumbnailRows = IndexSet()
         weak var tableView: FileTable?
         var lastRenameToken = 0
         var lastScrollToken = -1
@@ -173,9 +211,27 @@ struct FileTableView: NSViewRepresentable {
 
         init(_ parent: FileTableView) {
             self.parent = parent
+            lastShowsThumbnails = parent.showsThumbnails
+            lastSearchRootURL = parent.searchRootURL
         }
 
         private var isProgrammaticScroll = false
+
+        /// Cancel preview requests for rows that just left the viewport.
+        func updateThumbnailVisibility() {
+            guard let table = tableView else { return }
+            let visible = table.rows(in: table.visibleRect)
+            let rows = visible.length > 0
+                ? IndexSet(integersIn: visible.lowerBound..<visible.upperBound)
+                : IndexSet()
+            let leaving = visibleThumbnailRows.subtracting(rows)
+            for row in leaving where row < table.numberOfRows {
+                if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? FileNameCell {
+                    cell.cancelThumbnail()
+                }
+            }
+            visibleThumbnailRows = rows
+        }
 
         func scroll(to row: Int) {
             anchorRow = max(row, 0)
@@ -212,6 +268,7 @@ struct FileTableView: NSViewRepresentable {
             guard !isProgrammaticScroll else { return }
             let row = currentTopRow()
             anchorRow = row
+            updateThumbnailVisibility()
             guard row != lastReportedRow else { return }
             lastReportedRow = row
             parent.onScroll(row)
@@ -282,10 +339,16 @@ struct FileTableView: NSViewRepresentable {
             switch identifier.rawValue {
             case "name":
                 let cell = nameCell(in: tableView)
-                cell.imageView?.image = NSWorkspace.shared.icon(forFile: item.url.path)
-                cell.textField?.stringValue = item.name
-                cell.textField?.textColor = item.isHidden ? .secondaryLabelColor : .labelColor
-                cell.textField?.isEditable = renamingRow == row
+                cell.configure(
+                    item: item,
+                    showsThumbnails: parent.showsThumbnails,
+                    isRenaming: renamingRow == row,
+                    delegate: self
+                )
+                return cell
+            case "location":
+                let cell = textCell(in: tableView, identifier: identifier, alignment: .left)
+                cell.textField?.stringValue = locationString(for: item)
                 return cell
             case "size":
                 let cell = textCell(in: tableView, identifier: identifier, alignment: .right)
@@ -342,12 +405,12 @@ struct FileTableView: NSViewRepresentable {
             parent.onOpen(items[table.selectedRow])
         }
 
-        private func nameCell(in table: NSTableView) -> NSTableCellView {
+        private func nameCell(in table: NSTableView) -> FileNameCell {
             let identifier = NSUserInterfaceItemIdentifier("FileCell.name")
-            if let cell = table.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView {
+            if let cell = table.makeView(withIdentifier: identifier, owner: nil) as? FileNameCell {
                 return cell
             }
-            let cell = NSTableCellView()
+            let cell = FileNameCell()
             cell.identifier = identifier
             let image = NSImageView()
             image.translatesAutoresizingMaskIntoConstraints = false
@@ -402,6 +465,18 @@ struct FileTableView: NSViewRepresentable {
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
             return cell
+        }
+
+        private func locationString(for item: FileItem) -> String {
+            guard let root = parent.searchRootURL?.standardizedFileURL else { return "" }
+            let rootPath = root.path
+            let parentPath = item.url.deletingLastPathComponent().standardizedFileURL.path
+            if parentPath == rootPath { return "." }
+            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            if parentPath.hasPrefix(prefix) {
+                return String(parentPath.dropFirst(prefix.count))
+            }
+            return parentPath
         }
 
         func toggleQuickLook() {
@@ -503,6 +578,52 @@ struct FileTableView: NSViewRepresentable {
             }
             guard let size = item.size else { return "—" }
             return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        }
+    }
+}
+
+/// Name cell with an asynchronous Quick Look thumbnail. The text fallback and
+/// the row geometry stay identical when previews are turned off.
+final class FileNameCell: NSTableCellView {
+    private var thumbnailTask: Task<Void, Never>?
+    private var representedURL: URL?
+
+    func configure(
+        item: FileItem,
+        showsThumbnails: Bool,
+        isRenaming: Bool,
+        delegate: NSTextFieldDelegate
+    ) {
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        representedURL = item.url
+        imageView?.image = NSWorkspace.shared.icon(forFile: item.url.path)
+        if let field = textField as? NameTextField {
+            field.delegate = delegate
+        }
+        textField?.stringValue = item.name
+        textField?.textColor = item.isHidden ? .secondaryLabelColor : .labelColor
+        textField?.isEditable = isRenaming
+        guard showsThumbnails, ThumbnailService.isEligible(item) else { return }
+        let pointSize = CGSize(width: 16, height: 16)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        thumbnailTask = Task { @MainActor [weak self] in
+            let image = await ThumbnailService.shared.thumbnail(for: item, pointSize: pointSize, scale: scale)
+            guard let self, !Task.isCancelled, self.representedURL == item.url, let image else { return }
+            self.imageView?.image = image
+        }
+    }
+
+    func cancelThumbnail() {
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        representedURL = nil
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            cancelThumbnail()
         }
     }
 }

@@ -19,6 +19,13 @@ final class PaneState {
     var historyIndex: Int
     var searchText = ""
     var filteredSearchText = ""
+    var searchScope: SearchScope = .folder
+    var recursiveItems: [FileItem] = []
+    var recursiveScanned = 0
+    var recursiveElapsed: TimeInterval = 0
+    var recursiveTruncated = false
+    var recursiveError: String?
+    var isRecursiveSearching = false
     var selectedTag: String?
     @ObservationIgnored var searchReturnScrollRow: Int?
     @ObservationIgnored var currentScrollRow = 0

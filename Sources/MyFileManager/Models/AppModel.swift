@@ -77,6 +77,7 @@ final class AppModel {
         set { activePane.historyIndex = newValue }
     }
     var showInspector = true
+    @ObservationIgnored private let privacyStore = PrivacyStore()
     var bookmarks: [SidebarLocation] = BookmarkStore.load()
     var volumes: [SidebarLocation] = SidebarLocation.volumes
     var folderSizes: [URL: Int64] = [:]
@@ -133,12 +134,36 @@ final class AppModel {
     }
 
     @ObservationIgnored private var searchDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var recursiveSearchTask: Task<Void, Never>?
+    @ObservationIgnored private var recursiveSearchHandle: RecursiveSearchHandle?
+    @ObservationIgnored private var recursiveSearchGeneration = 0
 
     /// The query the list is currently filtered by. The text field updates
     /// immediately, while filtering waits for the 150 ms debounce.
     var effectiveSearchText: String {
         activePane.filteredSearchText
     }
+
+    var searchScope: SearchScope {
+        get { activePane.searchScope }
+        set {
+            guard newValue != activePane.searchScope else { return }
+            activePane.searchScope = newValue
+            searchDebounceTask?.cancel()
+            let query = activePane.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            applySearchFilter(query, force: true)
+        }
+    }
+
+    var isRecursiveSearchActive: Bool {
+        isSearching && activePane.searchScope == .subtrees
+    }
+
+    var isRecursiveSearching: Bool { activePane.isRecursiveSearching }
+    var recursiveScanned: Int { activePane.recursiveScanned }
+    var recursiveElapsed: TimeInterval { activePane.recursiveElapsed }
+    var recursiveTruncated: Bool { activePane.recursiveTruncated }
+    var recursiveError: String? { activePane.recursiveError }
 
     private func scheduleSearchUpdate() {
         searchDebounceTask?.cancel()
@@ -155,21 +180,30 @@ final class AppModel {
         }
     }
 
-    private func applySearchFilter(_ query: String) {
+    private func applySearchFilter(_ query: String, force: Bool = false) {
         let wasSearching = !activePane.filteredSearchText.isEmpty
         let willSearch = !query.isEmpty
-        guard query != activePane.filteredSearchText else { return }
+        if !force, query == activePane.filteredSearchText { return }
 
         if !wasSearching && willSearch {
             activePane.searchReturnScrollRow = currentScrollRow
         }
         activePane.filteredSearchText = query
+
+        if willSearch, activePane.searchScope == .subtrees {
+            startRecursiveSearch(query: query)
+        } else {
+            stopRecursiveSearch(clearResults: true)
+        }
         selection = selection.intersection(Set(visibleItems.map(\.id)))
 
         if willSearch {
-            currentScrollRow = 0
-            pendingScrollRow = 0
-            requestScroll(0)
+            if !wasSearching || force {
+                currentScrollRow = 0
+                pendingScrollRow = 0
+                requestScroll(0)
+            }
+            privacyStore.recordSearch(query)
         } else if wasSearching {
             let row = activePane.searchReturnScrollRow ?? 0
             activePane.searchReturnScrollRow = nil
@@ -181,9 +215,83 @@ final class AppModel {
 
     private func resetSearchForNavigation() {
         searchDebounceTask?.cancel()
+        stopRecursiveSearch(clearResults: true)
         activePane.searchText = ""
         activePane.filteredSearchText = ""
         activePane.searchReturnScrollRow = nil
+    }
+
+    private func stopRecursiveSearch(clearResults: Bool, clearError: Bool = true) {
+        recursiveSearchHandle?.cancel()
+        recursiveSearchHandle = nil
+        recursiveSearchTask?.cancel()
+        recursiveSearchTask = nil
+        recursiveSearchGeneration &+= 1
+        activePane.isRecursiveSearching = false
+        if clearResults {
+            activePane.recursiveItems = []
+            activePane.recursiveScanned = 0
+            activePane.recursiveElapsed = 0
+            activePane.recursiveTruncated = false
+        }
+        if clearError { activePane.recursiveError = nil }
+    }
+
+    /// The user asked to stop scanning: keep rows already found, drop the
+    /// in-flight enumerator, and stop reporting progress.
+    func cancelRecursiveSearch() {
+        stopRecursiveSearch(clearResults: false, clearError: false)
+    }
+
+    private func startRecursiveSearch(query: String) {
+        stopRecursiveSearch(clearResults: true)
+        let root = currentURL
+        let hidden = includeHidden
+        let tabID = activeTabID
+        let generation = recursiveSearchGeneration
+        activePane.isRecursiveSearching = true
+        let handle = RecursiveSearch.start(
+            root: root,
+            query: query,
+            configuration: RecursiveSearchConfiguration(includeHidden: hidden)
+        )
+        recursiveSearchHandle = handle
+        recursiveSearchTask = Task { [weak self] in
+            for await event in handle.events {
+                guard let self,
+                      !Task.isCancelled,
+                      self.activeTabID == tabID,
+                      self.recursiveSearchGeneration == generation
+                else { break }
+                switch event {
+                case .batch(let batch):
+                    self.activePane.recursiveItems.append(contentsOf: batch)
+                    self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
+                case .progress(let stats):
+                    self.activePane.recursiveScanned = stats.scanned
+                    self.activePane.recursiveElapsed = stats.elapsed
+                    self.activePane.recursiveTruncated = stats.truncated
+                case .finished(let stats):
+                    self.activePane.isRecursiveSearching = false
+                    self.activePane.recursiveScanned = stats.scanned
+                    self.activePane.recursiveElapsed = stats.elapsed
+                    self.activePane.recursiveTruncated = stats.truncated
+                    self.activePane.recursiveItems = FileSort.sorted(
+                        self.activePane.recursiveItems,
+                        by: self.sortKey,
+                        ascending: self.sortAscending
+                    )
+                    self.selection = self.selection.intersection(Set(self.visibleItems.map(\.id)))
+                    self.recursiveSearchHandle = nil
+                    self.recursiveSearchTask = nil
+                case .failed(let message):
+                    self.activePane.isRecursiveSearching = false
+                    self.activePane.recursiveError = message
+                    self.recursiveSearchHandle = nil
+                    self.recursiveSearchTask = nil
+                }
+            }
+        }
     }
 
     private(set) var focusSearchToken = 0
@@ -209,12 +317,18 @@ final class AppModel {
     }
 
     var visibleItems: [FileItem] {
-        var result = items
+        var result: [FileItem]
+        let query = activePane.filteredSearchText
+        if !query.isEmpty, activePane.searchScope == .subtrees {
+            result = activePane.recursiveItems
+        } else {
+            result = items
+            if !query.isEmpty {
+                result = FileFilter.items(result, matching: query)
+            }
+        }
         if let selectedTag {
             result = result.filter { $0.tags.contains(selectedTag) }
-        }
-        if !activePane.filteredSearchText.isEmpty {
-            result = FileFilter.items(result, matching: activePane.filteredSearchText)
         }
         return result
     }
@@ -264,6 +378,7 @@ final class AppModel {
                 Task { @MainActor in self?.refreshVolumes() }
             }
         }
+        privacyStore.recordLocation(start.path)
     }
 
     func refreshVolumes() {
@@ -385,7 +500,7 @@ final class AppModel {
 
     var canGoBack: Bool { historyIndex > 0 }
     var canGoForward: Bool { historyIndex < history.count - 1 }
-    var selectedItems: [FileItem] { items.filter { selection.contains($0.id) } }
+    var selectedItems: [FileItem] { visibleItems.filter { selection.contains($0.id) } }
 
     var activeTabIndex: Int {
         tabs.firstIndex { $0.id == activeTabID } ?? 0
@@ -630,6 +745,7 @@ final class AppModel {
         tab.historyIndex = historyIndex
         tab.selection = selection
         tab.searchText = searchText
+        tab.searchScope = searchScope
         tab.selectedTag = selectedTag
         tab.items = items
         tab.scrollRow = currentScrollRow
@@ -649,9 +765,15 @@ final class AppModel {
         historyIndex = tab.historyIndex
         selection = tab.selection
         searchDebounceTask?.cancel()
+        stopRecursiveSearch(clearResults: true)
         activePane.searchText = tab.searchText
+        activePane.searchScope = tab.searchScope
         activePane.filteredSearchText = tab.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         activePane.searchReturnScrollRow = nil
+        let restoredQuery = activePane.filteredSearchText
+        if !restoredQuery.isEmpty, activePane.searchScope == .subtrees {
+            startRecursiveSearch(query: restoredQuery)
+        }
         selectedTag = tab.selectedTag
         items = tab.items
         sidebarSelection = SidebarLocation.match(tab.url)?.id
@@ -756,8 +878,16 @@ final class AppModel {
         }
         if let pending = pendingSelection {
             pendingSelection = nil
-            if items.contains(where: { $0.id == pending }) {
-                selection = [pending]
+            // Root URLs can differ between symlinked paths (`/tmp` and
+            // `/private/tmp`). Match on the normalized path so a reveal after
+            // recursive search still selects the file in its parent folder.
+            if let found = items.first(where: {
+                $0.id.standardizedFileURL.path == pending.standardizedFileURL.path
+            }) {
+                selection = [found.id]
+                if let index = items.firstIndex(where: { $0.id == found.id }) {
+                    requestScroll(index)
+                }
             }
         }
         selection = selection.intersection(Set(visibleItems.map(\.id)))
@@ -818,6 +948,7 @@ final class AppModel {
         history.append(target)
         historyIndex = history.count - 1
         sidebarSelection = SidebarLocation.match(target)?.id
+        privacyStore.recordLocation(target.path)
         selection.removeAll()
         reload()
     }
@@ -841,6 +972,21 @@ final class AppModel {
     }
 
     func open(_ item: FileItem) {
+        if isRecursiveSearchActive {
+            let parent = item.url.deletingLastPathComponent().standardizedFileURL
+            pendingSelection = item.id
+            if parent == currentURL {
+                resetSearchForNavigation()
+                selectedTag = nil
+                selection.removeAll()
+                currentScrollRow = 0
+                pendingScrollRow = 0
+                reload()
+            } else {
+                go(to: parent)
+            }
+            return
+        }
         if item.isBrowsableDirectory {
             go(to: item.url)
         } else {
@@ -854,6 +1000,13 @@ final class AppModel {
 
     func focusSearch() {
         focusSearchToken += 1
+    }
+
+    /// Diagnostics are opt-in. Historical locations and search terms are
+    /// retained separately; this log only records successful file operations.
+    func logOperation(_ entry: String) {
+        guard privacyStore.isDiagnosticsEnabled else { return }
+        privacyStore.recordOperation(entry)
     }
 
     func clearSearch() {
@@ -883,12 +1036,20 @@ final class AppModel {
         resetSearchForNavigation()
         selectedTag = nil
         sidebarSelection = SidebarLocation.match(currentURL)?.id
+        privacyStore.recordLocation(currentURL.path)
         selection.removeAll()
         reload()
     }
 
     private func resort() {
         items = FileSort.sorted(items, by: sortKey, ascending: sortAscending)
+        if isRecursiveSearchActive {
+            activePane.recursiveItems = FileSort.sorted(
+                activePane.recursiveItems,
+                by: sortKey,
+                ascending: sortAscending
+            )
+        }
     }
 
     private func startWatching() {

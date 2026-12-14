@@ -4,6 +4,7 @@ import SwiftUI
 
 struct InspectorView: View {
     @Bindable var model: AppModel
+    @AppStorage("preview.showThumbnails") private var showThumbnails = true
 
     var body: some View {
         Group {
@@ -40,13 +41,40 @@ struct InspectorView: View {
 
     private func header(for item: FileItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                .resizable()
-                .frame(width: 64, height: 64)
+            InspectorThumbnail(item: item, showsThumbnails: showThumbnails)
             Text(item.name)
                 .font(.title3)
                 .lineLimit(2)
                 .textSelection(.enabled)
+        }
+    }
+
+    /// The inspector shows a 64 pt preview, lazily generated for the selected
+    /// item; the system icon remains the immediate fallback.
+    private struct InspectorThumbnail: View {
+        let item: FileItem
+        let showsThumbnails: Bool
+        @State private var image: NSImage?
+
+        var body: some View {
+            Image(nsImage: image ?? NSWorkspace.shared.icon(forFile: item.url.path))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .task(id: taskID) {
+                    image = nil
+                    guard showsThumbnails, ThumbnailService.isEligible(item) else { return }
+                    let scale = NSScreen.main?.backingScaleFactor ?? 2
+                    image = await ThumbnailService.shared.thumbnail(
+                        for: item,
+                        pointSize: CGSize(width: 64, height: 64),
+                        scale: scale
+                    )
+                }
+        }
+
+        private var taskID: String {
+            "\(item.url.path)|\(item.modified?.timeIntervalSince1970 ?? 0)|\(showsThumbnails)"
         }
     }
 

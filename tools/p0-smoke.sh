@@ -90,7 +90,7 @@ probe P0-OPS05 'TransferQueue' 'transfer queue'
 probe P0-OPS06 'ConflictResolution' 'conflict resolution'
 probe P0-OPS07 'OperationJournal|FileUndo' 'operation undo'
 probe P0-PRV03 'QLThumbnailGenerator' 'thumbnails'
-probe P0-SRCH02 'enumerator\(at:' 'recursive search'
+probe P0-SRCH02 'RecursiveSearch' 'recursive search'
 probe P0-SET08 'Full Disk Access|FDA' 'privacy / full disk access'
 
 if [ "$perf" = 1 ]; then

@@ -13,7 +13,7 @@ extension AppModel {
     static let cutPasteboardType = NSPasteboard.PasteboardType("com.tagecode.MyFileManager.cut")
 
     var orderedSelection: [FileItem] {
-        items.filter { selection.contains($0.url) }
+        visibleItems.filter { selection.contains($0.url) }
     }
 
     func selectAll() {
@@ -152,6 +152,14 @@ extension AppModel {
             self.mutation = nil
             if let first = destinations.first {
                 self.pendingSelection = first
+            }
+            if !destinations.isEmpty {
+                let name = switch style {
+                case .copy: "copy"
+                case .move: "move"
+                case .duplicate: "duplicate"
+                }
+                self.logOperation("\(name) \(destinations.count) item(s)")
             }
             if clearCutClipboard, failures.isEmpty {
                 NSPasteboard.general.clearContents()

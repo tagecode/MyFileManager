@@ -4,6 +4,7 @@ struct FileListPane: View {
     @Bindable var model: AppModel
     var onActivate: () -> Void = {}
     var onSwitchPane: () -> Void = {}
+    @AppStorage("preview.showThumbnails") private var showsThumbnails = true
 
     var body: some View {
         let shown = model.visibleItems
@@ -22,6 +23,8 @@ struct FileListPane: View {
                     model.importItems(urls, into: target?.url ?? model.currentURL, move: move)
                 },
                 hiddenColumns: model.hiddenColumns,
+                showsThumbnails: showsThumbnails,
+                searchRootURL: model.isRecursiveSearchActive ? model.currentURL : nil,
                 onActivate: onActivate,
                 onSwitchPane: onSwitchPane,
                 folderSizes: model.folderSizes,
@@ -32,7 +35,25 @@ struct FileListPane: View {
             if model.isLoading && shown.isEmpty {
                 ProgressView("Reading…")
             } else if shown.isEmpty && !model.isLoading {
-                if model.isSearching {
+                if model.isRecursiveSearchActive && model.isRecursiveSearching {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Searching…")
+                            .font(.headline)
+                        Text(verbatim: String(
+                            format: String(localized: "Scanned %lld items"),
+                            Int64(model.recursiveScanned)
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                } else if model.isRecursiveSearchActive, let error = model.recursiveError {
+                    ContentUnavailableView {
+                        Label("Search Failed", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    }
+                } else if model.isSearching {
                     ContentUnavailableView {
                         Label("No Matches", systemImage: "magnifyingglass")
                     } description: {
@@ -55,6 +76,9 @@ struct FileListPane: View {
 
     private func subtitle(itemCount: Int) -> String {
         if model.isSearching {
+            if model.isRecursiveSearchActive {
+                return L10n.items(itemCount)
+            }
             return "\(itemCount) / \(L10n.items(model.items.count))"
         }
         return model.items.isEmpty ? "" : L10n.items(itemCount)

@@ -179,7 +179,32 @@ private struct BrowserStatusBar: View {
         let shown = model.visibleItems
         let selected = model.selectedItems
         HStack(spacing: 12) {
-            if model.isSearching {
+            if model.isRecursiveSearchActive {
+                if model.isRecursiveSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(verbatim: L10n.items(shown.count))
+                if model.recursiveScanned > 0 {
+                    Text(verbatim: String(
+                        format: String(localized: "Scanned %lld · %.1fs"),
+                        Int64(model.recursiveScanned),
+                        model.recursiveElapsed
+                    ))
+                }
+                if model.recursiveTruncated {
+                    Text("Results truncated")
+                }
+                if let error = model.recursiveError {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                }
+                if model.isRecursiveSearching {
+                    Button("Cancel") { model.cancelRecursiveSearch() }
+                        .buttonStyle(.borderless)
+                }
+            } else if model.isSearching {
                 Text(verbatim: String(
                     format: String(localized: "Filtered %lld of %lld"),
                     shown.count,
@@ -239,10 +264,29 @@ private struct PaneToolbarView: View {
 
             SearchField(
                 text: Binding(get: { model.searchText }, set: { model.searchText = $0 }),
-                placeholder: String(localized: "Search this folder"),
+                placeholder: model.searchScope.placeholder,
                 focusToken: model.focusSearchToken
             )
             .frame(width: 150)
+
+            Menu {
+                Picker(
+                    "Search Scope",
+                    selection: Binding(get: { model.searchScope }, set: { model.searchScope = $0 })
+                ) {
+                    ForEach(SearchScope.allCases) { scope in
+                        Label(scope.title, systemImage: scope.symbol)
+                            .tag(scope)
+                    }
+                }
+            } label: {
+                Label(model.searchScope.compactTitle, systemImage: model.searchScope.symbol)
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Search Scope")
 
             Spacer(minLength: 4)
 
